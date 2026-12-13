@@ -61,7 +61,7 @@ function load() {
 
 // ---------------- 初期化：UI部品の生成 ----------------
 function buildUI() {
-  $('matbar').innerHTML = MATERIAL_KEYS.map(k => {
+  $('matbar').innerHTML = '<span class="matlabel">描く材料</span>' + MATERIAL_KEYS.map(k => {
     const m = MATERIALS[k];
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
@@ -161,18 +161,37 @@ function pointAt(px, py, touch, exclude) {
   return { id: null, x: s.x, y: s.y };
 }
 
-/** 手描きの軌跡を、約 FREE_SEG ごとの点列に区切る */
+/**
+ * 手描きの軌跡を、線に沿ってほぼ FREE_SEG ごとの「等間隔」の点列に区切る。
+ * 全長から本数を決めて均等に割るので、最後の1本だけ短くなることもない。
+ */
 function planFreehand(path, startId, endId) {
   const d = state.design;
   const nearNode = (x, y) => d.nodes.find(n => Math.hypot(n.x - x, n.y - y) < (n.anchor ? 0.9 : 0.5));
-  const snapXY = (x, y) => { const g = state.snap ? 0.5 : 0.05; return [Math.round(x / g) * g, Math.round(y / g) * g]; };
+  // 途中の点は細かい方眼（0.1 m）にだけ寄せる。粗く寄せると等間隔が崩れるため
+  const tidy = v => (state.snap ? Math.round(v * 10) / 10 : v);
+  // 始点・終点が節点に吸着していれば、その位置を軌跡の端にする
+  const line = path.map(p => [p[0], p[1]]);
+  if (startId) { const n = getNode(d, startId); line[0] = [n.x, n.y]; }
+  if (endId) { const n = getNode(d, endId); line[line.length - 1] = [n.x, n.y]; }
+  // 軌跡の長さ（累積）
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const total = cum[cum.length - 1];
+  const at = len => {
+    let i = 1;
+    while (i < line.length - 1 && cum[i] < len) i++;
+    const seg = cum[i] - cum[i - 1] || 1;
+    const t = Math.min(1, Math.max(0, (len - cum[i - 1]) / seg));
+    return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+  };
   const pts = [];
   const push = (x, y, id) => {
     if (!id) {
       const nn = nearNode(x, y);
       if (nn) { id = nn.id; x = nn.x; y = nn.y; }
       else {
-        [x, y] = snapXY(x, y);
+        x = tidy(x); y = tidy(y);
         if (!isValidPosition(d, x, y)) return;
       }
     }
@@ -180,22 +199,11 @@ function planFreehand(path, startId, endId) {
     if (last && (last.id && last.id === id || Math.hypot(last.x - x, last.y - y) < 0.3)) return;
     pts.push({ x, y, id: id || null });
   };
-  const first = path[0];
-  push(first[0], first[1], startId);
-  let lx = first[0], ly = first[1];
-  for (const [x, y] of path) {
-    if (Math.hypot(x - lx, y - ly) >= FREE_SEG) { push(x, y, null); lx = x; ly = y; }
-  }
-  const last = path[path.length - 1];
-  if (pts.length > 1 && !endId) {
-    const prev = pts[pts.length - 1];
-    if (Math.hypot(prev.x - last[0], prev.y - last[1]) < FREE_SEG * 0.45 && !prev.id) pts.pop();
-  } else if (pts.length > 1 && endId) {
-    const prev = pts[pts.length - 1];
-    const e = getNode(d, endId);
-    if (Math.hypot(prev.x - e.x, prev.y - e.y) < FREE_SEG * 0.45 && !prev.id) pts.pop();
-  }
-  push(last[0], last[1], endId);
+  push(line[0][0], line[0][1], startId);
+  const n = Math.max(1, Math.round(total / FREE_SEG));
+  for (let k = 1; k < n; k++) { const [x, y] = at(total * k / n); push(x, y, null); }
+  const e = line[line.length - 1];
+  push(e[0], e[1], endId);
   return pts;
 }
 
@@ -263,11 +271,19 @@ function onPointerMove(e) {
     }
     return;
   }
-  if (Math.hypot(px - dr.px, py - dr.py) > 6) dr.moved = true;
+  if (Math.hypot(px - dr.px, py - dr.py) > 6) {
+    if (!dr.moved && (dr.kind === 'free' || dr.kind === 'line') && state.selection) { state.selection = null; updateSelectionPanel(); }
+    dr.moved = true;
+  }
   if (dr.kind === 'free' && dr.moved) {
-    const w = renderer.toWorld(px, py);
-    const lp = dr.path[dr.path.length - 1];
-    if (Math.hypot(w.x - lp[0], w.y - lp[1]) > 0.1) dr.path.push([w.x, w.y]);
+    // マウスを速く動かすと位置の通知が粗くなるので、ブラウザがまとめた途中の位置も使う
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of (evs.length ? evs : [e])) {
+      const lp2 = localPoint(ev);
+      const w = renderer.toWorld(lp2.px, lp2.py);
+      const lp = dr.path[dr.path.length - 1];
+      if (Math.hypot(w.x - lp[0], w.y - lp[1]) > 0.05) dr.path.push([w.x, w.y]);
+    }
     const endId = magnetNode(px, py, touch, positions(), dr.startNode);
     state.hover = endId ? { type: 'node', id: endId } : null;
     state.preview = { kind: 'free', path: dr.path, pts: planFreehand(dr.path, dr.startNode, endId), mat: state.mat, road: state.road };
@@ -336,8 +352,12 @@ function onPointerUp(e) {
     }
   } else if (dr.kind === 'move' && dr.began) {
     designChanged();
-  } else if (dr.kind === 'erase' && dr.changed) {
-    designChanged();
+  } else if (dr.kind === 'erase') {
+    if (dr.changed) designChanged();
+    else if (!dr.touched) {
+      // 何もない所をなぞった＝描こうとした可能性が高い
+      toast('いまは「⌫ 消去」モードです。線を描くには手描きにもどってください。', { label: '✏️ 手描きにもどる', fn: () => setTool('free') });
+    }
   }
   updateHint();
   requestDraw();
@@ -368,6 +388,7 @@ function connect(aId, aPt, bId, bPt) {
 
 function eraseAt(hit) {
   if (!hit) return;
+  if (state.drag) state.drag.touched = true;
   const d = state.design;
   if (hit.type === 'node') {
     const n = getNode(d, hit.id);
@@ -452,6 +473,9 @@ function updateStats() {
 }
 
 function updateButtons() {
+  const erasing = state.tool === 'erase' && !sim.active;
+  $('eraseBar').hidden = !erasing;
+  $('canvaswrap').classList.toggle('erasing', erasing);
   const b = $('startBtn');
   b.classList.toggle('pause', sim.phase === 'running');
   b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度走らせる' : '▶ テスト走行';
@@ -592,7 +616,8 @@ function updateSelectionPanel() {
       ${res}</dl>
       <div class="row"><select id="selMat" ${sim.active ? 'disabled' : ''}>${MATERIAL_KEYS.map(k => `<option value="${k}" ${k === m.mat ? 'selected' : ''}>${MATERIALS[k].name}</option>`).join('')}</select>
       <label class="check"><input type="checkbox" id="selRoad" ${m.road ? 'checked' : ''} ${sim.active ? 'disabled' : ''}> 道路面</label></div>
-      <div class="row"><button id="selAll" ${sim.active ? 'disabled' : ''}>全部材をこの材料に</button><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>この部材を消す</button></div>`;
+      <div class="row"><button id="selAll" ${sim.active ? 'disabled' : ''}>全部材をこの材料に</button></div>`;
+    el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この部材を消す</button></div>`);
     $('selMat').onchange = e => { beginChange(); m.mat = e.target.value; state.mat = m.mat; designChanged(); };
     $('selRoad').onchange = e => { beginChange(); m.road = e.target.checked; designChanged(); };
     $('selAll').onclick = () => { beginChange(); d.members.forEach(x => { x.mat = m.mat; }); designChanged(); toast(`すべての部材を${MATERIALS[m.mat].name}にしました。`); };
@@ -612,7 +637,8 @@ function updateSelectionPanel() {
           <option value="pin" ${n.support === 'pin' ? 'selected' : ''}>ピン支持（縦・横とも固定）</option>
           <option value="roller" ${n.support === 'roller' ? 'selected' : ''}>ローラー支持（縦だけ固定・横に動ける）</option>
           <option value="" ${!n.support ? 'selected' : ''}>固定しない</option></select></div>`
-        : `<p class="muted">ドラッグで位置を動かせます。</p><div class="row"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>この節点を消す</button></div>`}`;
+        : `<p class="muted">「↖ 選択・移動」でドラッグすると位置を動かせます。</p>`}`;
+    if (!n.anchor) el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この節点を消す（つながる部材も消えます）</button></div>`);
     if (n.anchor) $('selSupport').onchange = e => { beginChange(); n.support = e.target.value || null; designChanged(); };
     else $('selDel').onclick = deleteSelection;
   }
@@ -622,8 +648,8 @@ function updateHint() {
   const h = $('canvasHint');
   if (sim.hasResult) { h.textContent = ''; return; }
   const t = {
-    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！',
-    line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。',
+    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！　まちがえた線はタップすると消せます。',
+    line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。線をタップすると消したり材料を変えたりできます。',
     select: '節点をドラッグして形を変えられます。部材をクリックすると材料を変えたり、力の大きさを見たりできます。',
     erase: 'クリック（またはなぞる）と部材や節点を消せます。',
   };
@@ -689,7 +715,7 @@ function drawScene(dt) {
   let car = null;
   if (resultMode && sim.carX !== null) car = { pose: sim.carPose(pos), vehicle: state.vehicle, weightT: state.weightT };
   renderer.draw({
-    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios,
+    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios, eraseMode: state.tool === 'erase' && !resultMode,
     broken: resultMode ? sim.broken : null,
     selection: state.selection, hover: state.hover, pending: state.pending, preview: state.preview,
     car, cond: state.cond, dt, animateWeather: true,
@@ -700,11 +726,27 @@ function drawScene(dt) {
   });
 }
 
-function toast(msg) {
+/**
+ * 画面上部に短いお知らせを出す。action（{label, fn}）を渡すとボタン付きになり、少し長く表示する。
+ */
+function toast(msg, action) {
   const t = $('toast');
-  t.textContent = msg; t.classList.add('show');
+  t.textContent = msg;
+  t.classList.toggle('actionable', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.remove('show'); action.fn(); };
+    t.append(' ', b);
+  }
+  t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+  toast.timer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
+}
+
+function setTool(tool) {
+  state.tool = tool; state.pending = null; state.hover = null;
+  updateButtons(); updateHint(); requestDraw();
 }
 
 // ---------------- イベント登録 ----------------
@@ -717,15 +759,22 @@ function bind() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => {
-    state.tool = b.dataset.tool; state.pending = null; state.hover = null; updateButtons(); updateHint(); requestDraw();
+    setTool(b.dataset.tool);
   }));
   $('matbar').addEventListener('click', e => {
     const b = e.target.closest('.matbtn'); if (!b) return;
     state.mat = b.dataset.mat;
     const s = state.selection;
+    const name = MATERIALS[state.mat].name;
     if (s?.type === 'member' && !sim.active) {
       const m = state.design.members.find(x => x.id === s.id);
-      if (m && m.mat !== state.mat) { beginChange(); m.mat = state.mat; designChanged(); toast(`選択中の部材を${MATERIALS[state.mat].name}にしました。`); }
+      if (m && m.mat !== state.mat) { beginChange(); m.mat = state.mat; designChanged(); toast(`選択中の部材を${name}にしました。`); }
+    } else if (!sim.active && state.design.members.some(m => m.mat !== state.mat)) {
+      // 材料ボタンは「これから描く部材」の材料。今ある橋は変わらないことを伝え、まとめて変える手段を出す
+      toast(`これから描く部材を${name}にします（今ある橋はそのまま）。`, {
+        label: `今ある部材もすべて${name}にする`,
+        fn: () => { beginChange(); state.design.members.forEach(m => { m.mat = state.mat; }); designChanged(); toast(`すべての部材を${name}にしました。`); },
+      });
     }
     save(); updateButtons();
   });
@@ -798,6 +847,7 @@ function bind() {
     if (state.inspect.ok && state.inspect.memberId) state.selection = { type: 'member', id: state.inspect.memberId };
     updateSelectionPanel(); renderInspect(); requestDraw();
   });
+  $('eraseExit').addEventListener('click', () => setTool('free'));
   $('selClose').addEventListener('click', () => { state.selection = null; updateSelectionPanel(); requestDraw(); });
   $('clearHistory').addEventListener('click', () => { state.history = []; save(); renderHistory(); });
   $('startBtn').addEventListener('click', startOrPause);
@@ -810,7 +860,7 @@ function bind() {
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
     else if (k === 'escape') { state.pending = null; state.selection = null; state.drag = null; state.preview = null; updateSelectionPanel(); updateHint(); requestDraw(); }
     else if (k === 'delete' || k === 'backspace') { if (state.selection) { e.preventDefault(); deleteSelection(); } }
-    else if (k === 'f' || k === 'l' || k === 's' || k === 'e') { state.tool = { f: 'free', l: 'line', s: 'select', e: 'erase' }[k]; state.pending = null; updateButtons(); updateHint(); requestDraw(); }
+    else if (k === 'f' || k === 'l' || k === 's' || k === 'e') setTool({ f: 'free', l: 'line', s: 'select', e: 'erase' }[k]);
     else if (k === ' ') { e.preventDefault(); startOrPause(); }
   });
 

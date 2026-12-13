@@ -79,6 +79,7 @@ select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; b
 }
 .toolbar-right { margin-left: auto; display: flex; gap: 6px; }
 .matbar { display: inline-flex; gap: 3px; align-items: center; background: #f1f5f9; padding: 3px; border-radius: 11px; }
+.matlabel { font-size: 11px; font-weight: 700; color: #475569; padding: 0 4px 0 6px; }
 .matbtn { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: transparent; }
 .matbtn .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .matbtn.active { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 2px rgba(245,158,11,.2); }
@@ -123,9 +124,24 @@ canvas { display: block; width: 100%; height: max(420px, calc(100vh - 248px)); t
 .toast {
   position: absolute; left: 50%; top: 14px; transform: translateX(-50%) translateY(-10px);
   background: rgba(15,23,42,.92); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px;
-  opacity: 0; pointer-events: none; transition: .25s; max-width: calc(100% - 24px); text-align: center;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: .25s; max-width: calc(100% - 24px); text-align: center;
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.show { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+.toast.actionable { pointer-events: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.toast button { background: #fff; color: #0f172a; border-color: #fff; padding: 6px 12px; }
+/* 消去モード中は枠を赤くし、上部に帯を出す */
+.canvaswrap.erasing::after { content: ''; position: absolute; inset: 0; border: 3px solid #dc2626; pointer-events: none; }
+.canvaswrap.erasing canvas { cursor: cell; }
+.erasebar {
+  position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  background: #fef2f2; color: #7f1d1d; border: 1px solid #fca5a5; border-radius: 12px;
+  padding: 6px 8px 6px 14px; font-size: 13px; box-shadow: 0 4px 14px rgba(220,38,38,.18); max-width: calc(100% - 24px);
+}
+.erasebar button { background: var(--go); border-color: var(--go); color: #fff; }
+.canvaswrap.erasing .toast { top: 62px; }
+.selection .quick { margin: 0 0 8px; }
+.selection .quick button { width: 100%; }
 
 /* ---------- 試験条件のバー ---------- */
 .condbar {
@@ -214,6 +230,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; marg
   .legend { font-size: 10px; gap: 2px 8px; }
   .legend i { width: 12px; }
   .canvas-hint { display: none; }
+  .erasebar { left: auto; right: 8px; top: 8px; transform: none; font-size: 12px; padding: 3px 4px 3px 10px; gap: 6px; flex-wrap: nowrap; }
+  .erasebar .long { display: none; }
+  .erasebar button { padding: 5px 9px; font-size: 12px; }
+  .canvaswrap.erasing .toast { top: 50px; }
   .selpop { position: static; width: auto; max-width: none; max-height: none; margin: 8px 10px 0; box-shadow: none; }
   .condbar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; }
   .details { grid-template-columns: 1fr; padding: 10px 10px 0; }

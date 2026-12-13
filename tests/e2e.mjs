@@ -76,9 +76,11 @@ async function toScreen(page, span = 20) {
   return (x, y) => ({ x: box.x + ox + x * s, y: box.y + oy - y * s });
 }
 async function axeCheck(page) {
+  // お知らせが消えていく途中（半透明）だと誤判定になるので、フェードが終わるまで待つ
+  await page.waitForTimeout(400);
   await page.addScriptTag({ content: AXE });
   const r = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations
-    .map(v => `${v.id}（${v.impact}）: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' / ')}`));
+    .map(v => `${v.id}（${v.impact}）: ${v.nodes.slice(0, 3).map(n => n.target.join(' ') + ' ' + (n.any[0]?.message || '')).join(' / ')}`));
   return r;
 }
 
@@ -151,6 +153,43 @@ console.log('■ PC（1440×900・マウス）');
     await page.click('#undoBtn');
     assert(+(await text(page, '#statCount')) === 0, '1回の「戻る」で全部消えない');
   });
+  await test('手描き：マウスを速く動かしても（位置の通知が少なくても）節点が等間隔になる', async () => {
+    await page.click('#clearBtn');
+    await page.click('[data-tool=free]');
+    const P = await toScreen(page);
+    // 途中の通知を3回だけにして、速いマウス操作をまねる
+    await page.mouse.move(P(2, 4).x, P(2, 4).y); await page.mouse.down();
+    await page.mouse.move(P(6.3, 4).x, P(6.3, 4).y);
+    await page.mouse.move(P(13.1, 4).x, P(13.1, 4).y);
+    await page.mouse.move(P(18, 4).x, P(18, 4).y);
+    await page.mouse.up();
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    const lens = d.members.map(m => {
+      const a = d.nodes.find(n => n.id === m.a), b = d.nodes.find(n => n.id === m.b);
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    });
+    assert(lens.length === 8, `部材数 ${lens.length}（16 mを約2 mで区切ると8本）`);
+    const spread = Math.max(...lens) - Math.min(...lens);
+    assert(spread <= 0.25, `部材の長さがそろっていない: ${lens.map(v => v.toFixed(2)).join(', ')}`);
+    await page.click('#undoBtn');
+  });
+  await test('材料を変えると「今ある部材もすべて変える」ボタンが出て、押すと全部変わる', async () => {
+    await page.selectOption('#presetSelect', 'warren');
+    await page.click('.matbtn[data-mat=wood]');
+    await page.selectOption('#presetSelect', 'warren'); // 木材で作り直す
+    const before = await text(page, '#statCost');
+    await page.click('.matbtn[data-mat=cfrp]');
+    const t = page.locator('#toast');
+    assert((await t.innerText()).includes('今ある橋はそのまま'), 'お知らせが出ない: ' + await t.innerText());
+    assert(await text(page, '#statCost') === before, 'ボタンを押す前に橋が変わった');
+    await t.locator('button').click();
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    assert(d.members.every(m => m.mat === 'cfrp'), '全部がカーボンにならない');
+    assert(await text(page, '#statCost') !== before, 'コストが変わらない');
+    await page.click('#undoBtn');
+    const d2 = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    assert(d2.members.every(m => m.mat === 'wood'), '1回の「戻る」で木材にもどらない');
+  });
   await test('直線ツールのドラッグで部材を描ける', async () => {
     await page.click('#clearBtn');
     await page.click('[data-tool=line]');
@@ -197,6 +236,36 @@ console.log('■ PC（1440×900・マウス）');
   await test('「標準の橋」に戻せる', async () => {
     await page.selectOption('#presetSelect', 'warren');
     assert(+(await text(page, '#statCount')) === 19, '部材数が19本ではない');
+  });
+  await test('消去モード中は帯が出て、帯のボタンで手描きにもどる', async () => {
+    await page.click('[data-tool=erase]');
+    assert(await page.locator('#eraseBar').isVisible(), '消去モードの帯が出ない');
+    assert(await page.locator('#canvaswrap.erasing').count() === 1, '枠が赤くならない');
+    await page.click('#eraseExit');
+    assert(await page.locator('.tool.active').getAttribute('data-tool') === 'free', '手描きにもどらない');
+    assert(!(await page.locator('#eraseBar').isVisible()), '帯が消えない');
+  });
+  await test('消去モードで何もない所をなぞると「手描きにもどる」ボタンが出る', async () => {
+    await page.click('[data-tool=erase]');
+    const P = await toScreen(page);
+    const before = await text(page, '#statCount');
+    await page.mouse.move(P(4, 7).x, P(4, 7).y); await page.mouse.down();
+    await page.mouse.move(P(12, 7.5).x, P(12, 7.5).y, { steps: 8 }); await page.mouse.up();
+    assert(await text(page, '#statCount') === before, '何か消えてしまった');
+    const t = page.locator('#toast');
+    assert((await t.innerText()).includes('消去」モード'), 'お知らせが出ない: ' + await t.innerText());
+    await t.locator('button').click();
+    assert(await page.locator('.tool.active').getAttribute('data-tool') === 'free', '手描きにもどらない');
+  });
+  await test('手描きのまま線をタップすると「消す」ボタンが出て、消せる', async () => {
+    const P = await toScreen(page);
+    const n0 = +(await text(page, '#statCount'));
+    await page.mouse.click(P(8, 4).x, P(8, 4).y); // 上弦材の中央
+    assert(await page.locator('#selCard').isVisible(), '選択のポップアップが出ない');
+    await page.click('#selDel');
+    assert(+(await text(page, '#statCount')) === n0 - 1, '消えない');
+    assert(!(await page.locator('#selCard').isVisible()), 'ポップアップが閉じない');
+    await page.click('#undoBtn');
   });
   await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
     const v = await axeCheck(page);
