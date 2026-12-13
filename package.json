@@ -1,0 +1,8 @@
+{
+  "name": "bridge-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/solver.test.mjs"
+  }
+}
