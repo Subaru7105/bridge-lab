@@ -17,7 +17,7 @@ const STORE_KEY = 'bridge-lab-v2';
 
 const state = {
   design: presetDesign('warren', 20, 'wood'),
-  tool: 'draw',
+  tool: 'free',
   mat: 'wood',
   road: true,
   snap: true,
@@ -61,7 +61,7 @@ function load() {
 
 // ---------------- 初期化：UI部品の生成 ----------------
 function buildUI() {
-  $('matbar').innerHTML = '<span class="muted" style="margin-right:2px">材料：</span>' + MATERIAL_KEYS.map(k => {
+  $('matbar').innerHTML = MATERIAL_KEYS.map(k => {
     const m = MATERIALS[k];
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
@@ -134,6 +134,91 @@ function snapPoint(w) {
   return { x: Math.round(w.x / g) * g, y: Math.round(w.y / g) * g };
 }
 
+// ---------------- 吸着（スナップ） ----------------
+const FREE_SEG = 2.0; // 手描きの線を区切る長さ [m]
+/**
+ * 画面上の点の近くにある節点を探す（支点は広めに吸着する）。
+ * exclude: 対象から外す節点ID
+ */
+function magnetNode(px, py, touch, pos = positions(), exclude = null) {
+  const s = renderer.view.s;
+  const rNode = touch ? 26 : 16;
+  const rAnchor = Math.max(touch ? 34 : 26, 1.1 * s);
+  let best = null, bestScore = 1;
+  for (const n of state.design.nodes) {
+    if (n.id === exclude) continue;
+    const p = pos.get(n.id);
+    const d = Math.hypot(renderer.sx(p[0]) - px, renderer.sy(p[1]) - py);
+    const score = d / (n.anchor ? rAnchor : rNode);
+    if (score < bestScore) { bestScore = score; best = n.id; }
+  }
+  return best;
+}
+function pointAt(px, py, touch, exclude) {
+  const id = magnetNode(px, py, touch, positions(), exclude);
+  if (id) { const n = getNode(state.design, id); return { id, x: n.x, y: n.y }; }
+  const s = snapPoint(renderer.toWorld(px, py));
+  return { id: null, x: s.x, y: s.y };
+}
+
+/** 手描きの軌跡を、約 FREE_SEG ごとの点列に区切る */
+function planFreehand(path, startId, endId) {
+  const d = state.design;
+  const nearNode = (x, y) => d.nodes.find(n => Math.hypot(n.x - x, n.y - y) < (n.anchor ? 0.9 : 0.5));
+  const snapXY = (x, y) => { const g = state.snap ? 0.5 : 0.05; return [Math.round(x / g) * g, Math.round(y / g) * g]; };
+  const pts = [];
+  const push = (x, y, id) => {
+    if (!id) {
+      const nn = nearNode(x, y);
+      if (nn) { id = nn.id; x = nn.x; y = nn.y; }
+      else {
+        [x, y] = snapXY(x, y);
+        if (!isValidPosition(d, x, y)) return;
+      }
+    }
+    const last = pts[pts.length - 1];
+    if (last && (last.id && last.id === id || Math.hypot(last.x - x, last.y - y) < 0.3)) return;
+    pts.push({ x, y, id: id || null });
+  };
+  const first = path[0];
+  push(first[0], first[1], startId);
+  let lx = first[0], ly = first[1];
+  for (const [x, y] of path) {
+    if (Math.hypot(x - lx, y - ly) >= FREE_SEG) { push(x, y, null); lx = x; ly = y; }
+  }
+  const last = path[path.length - 1];
+  if (pts.length > 1 && !endId) {
+    const prev = pts[pts.length - 1];
+    if (Math.hypot(prev.x - last[0], prev.y - last[1]) < FREE_SEG * 0.45 && !prev.id) pts.pop();
+  } else if (pts.length > 1 && endId) {
+    const prev = pts[pts.length - 1];
+    const e = getNode(d, endId);
+    if (Math.hypot(prev.x - e.x, prev.y - e.y) < FREE_SEG * 0.45 && !prev.id) pts.pop();
+  }
+  push(last[0], last[1], endId);
+  return pts;
+}
+
+/** 手描きの点列から節点と部材を作る（1回の「戻る」で取り消せる） */
+function commitFreehand(pts) {
+  if (pts.length < 2) { toast('線が短すぎます。もう少し長くなぞってください。'); return; }
+  const d = state.design;
+  const snapshot = cloneDesign(d);
+  const ids = pts.map(p => p.id || addNode(d, p.x, p.y));
+  let made = 0;
+  for (let i = 0; i < ids.length - 1; i++) {
+    if (canAddMember(d, ids[i], ids[i + 1]).ok) { addMember(d, ids[i], ids[i + 1], state.mat, state.road); made++; }
+  }
+  // 部材につながらなかった新しい節点は残さない
+  const used = new Set(d.members.flatMap(m => [m.a, m.b]));
+  d.nodes = d.nodes.filter(n => n.anchor || used.has(n.id) || snapshot.nodes.some(o => o.id === n.id));
+  if (!made) { state.design = snapshot; toast('部材を作れませんでした（同じ線がすでにあるか、岩の中です）。'); return; }
+  state.design = snapshot; beginChange(); state.design = d;
+  designChanged();
+  const toAnchor = pts.filter(p => p.id && getNode(d, p.id)?.anchor).length;
+  toast(`部材を ${made} 本つくりました` + (toAnchor ? '（支点につながりました）' : ''));
+}
+
 // ---------------- ポインター操作（マウス・タッチ共通） ----------------
 function onPointerDown(e) {
   if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
@@ -146,13 +231,11 @@ function onPointerDown(e) {
   const touch = e.pointerType !== 'mouse';
   const pos = positions();
   const hit = renderer.hitTest(px, py, state.design, pos, touch);
-  const w = renderer.toWorld(px, py);
   canvas.setPointerCapture?.(e.pointerId);
 
-  if (state.tool === 'draw') {
-    const startNode = hit?.type === 'node' ? hit.id : null;
-    const sp = startNode ? pos.get(startNode) : (() => { const s = snapPoint(w); return [s.x, s.y]; })();
-    state.drag = { kind: 'draw', startNode, start: sp, px, py, moved: false, touch, hit };
+  if (state.tool === 'free' || state.tool === 'line') {
+    const st = pointAt(px, py, touch);
+    state.drag = { kind: state.tool, startNode: st.id, start: [st.x, st.y], path: [[st.x, st.y]], px, py, moved: false, touch, hit };
   } else if (state.tool === 'select') {
     state.selection = hit;
     if (!readOnly && hit?.type === 'node' && !getNode(state.design, hit.id).anchor) {
@@ -172,21 +255,28 @@ function onPointerMove(e) {
   const dr = state.drag;
   if (!dr) {
     if (e.pointerType === 'mouse' && (!sim.active || state.tool === 'select')) {
-      const h = renderer.hitTest(px, py, state.design, positions(), false);
+      const drawing = state.tool === 'free' || state.tool === 'line';
+      const h = drawing ? (() => { const id = magnetNode(px, py, false); return id ? { type: 'node', id } : null; })()
+        : renderer.hitTest(px, py, state.design, positions(), false);
       if (JSON.stringify(h) !== JSON.stringify(state.hover)) { state.hover = h; requestDraw(); }
-      canvas.style.cursor = state.tool === 'draw' ? 'crosshair' : h ? 'pointer' : 'default';
+      canvas.style.cursor = drawing ? 'crosshair' : h ? 'pointer' : 'default';
     }
     return;
   }
   if (Math.hypot(px - dr.px, py - dr.py) > 6) dr.moved = true;
-  if (dr.kind === 'draw' && dr.moved) {
-    const pos = positions();
-    const hit = renderer.hitTest(px, py, state.design, pos, touch);
-    let end;
-    if (hit?.type === 'node' && hit.id !== dr.startNode) end = pos.get(hit.id);
-    else { const s = snapPoint(renderer.toWorld(px, py)); end = [s.x, s.y]; }
-    const len = Math.hypot(end[0] - dr.start[0], end[1] - dr.start[1]);
-    state.preview = { a: dr.start, b: end, len, ok: len <= MAX_MEMBER_LENGTH && len >= 0.4, mat: state.mat, road: state.road };
+  if (dr.kind === 'free' && dr.moved) {
+    const w = renderer.toWorld(px, py);
+    const lp = dr.path[dr.path.length - 1];
+    if (Math.hypot(w.x - lp[0], w.y - lp[1]) > 0.1) dr.path.push([w.x, w.y]);
+    const endId = magnetNode(px, py, touch, positions(), dr.startNode);
+    state.hover = endId ? { type: 'node', id: endId } : null;
+    state.preview = { kind: 'free', path: dr.path, pts: planFreehand(dr.path, dr.startNode, endId), mat: state.mat, road: state.road };
+    requestDraw();
+  } else if (dr.kind === 'line' && dr.moved) {
+    const ep = pointAt(px, py, touch, dr.startNode);
+    state.hover = ep.id ? { type: 'node', id: ep.id } : null;
+    const len = Math.hypot(ep.x - dr.start[0], ep.y - dr.start[1]);
+    state.preview = { a: dr.start, b: [ep.x, ep.y], len, ok: len <= MAX_MEMBER_LENGTH && len >= 0.4, mat: state.mat, road: state.road };
     requestDraw();
   } else if (dr.kind === 'move' && dr.moved) {
     const n = getNode(state.design, dr.id);
@@ -210,34 +300,38 @@ function onPointerUp(e) {
   if (!dr) return;
   const { px, py } = localPoint(e);
   const touch = e.pointerType !== 'mouse';
-  if (dr.kind === 'draw') {
-    const pos = positions();
-    const hit = renderer.hitTest(px, py, state.design, pos, touch);
-    if (dr.moved) {
-      const endNode = hit?.type === 'node' ? hit.id : null;
-      const ep = snapPoint(renderer.toWorld(px, py));
-      connect(dr.startNode, dr.start, endNode, [ep.x, ep.y]);
-      state.pending = null;
+  if ((dr.kind === 'free' || dr.kind === 'line') && dr.moved) {
+    const ep = pointAt(px, py, touch, dr.startNode);
+    if (dr.kind === 'free') {
+      const w = renderer.toWorld(px, py);
+      dr.path.push(ep.id ? [ep.x, ep.y] : [w.x, w.y]);
+      commitFreehand(planFreehand(dr.path, dr.startNode, ep.id));
     } else {
-      // タップ（クリック）：節点を置く／選んでつなぐ
-      if (hit?.type === 'node') {
-        if (state.pending === hit.id) state.pending = null;
-        else if (state.pending) { if (connect(state.pending, null, hit.id, null)) state.pending = hit.id; }
-        else state.pending = hit.id;
-      } else if (hit?.type === 'member') {
-        state.pending = null;
-        state.selection = hit; updateSelectionPanel();
+      connect(dr.startNode, dr.start, ep.id, [ep.x, ep.y]);
+    }
+    state.pending = null;
+    state.hover = null;
+  } else if (dr.kind === 'free' || dr.kind === 'line') {
+    // タップ（クリック）：節点を置く／選んでつなぐ
+    const hitId = magnetNode(px, py, touch);
+    const hit = hitId ? { type: 'node', id: hitId } : renderer.hitTest(px, py, state.design, positions(), touch);
+    if (hit?.type === 'node') {
+      if (state.pending === hit.id) state.pending = null;
+      else if (state.pending) { if (connect(state.pending, null, hit.id, null)) state.pending = hit.id; }
+      else state.pending = hit.id;
+    } else if (hit?.type === 'member') {
+      state.pending = null;
+      state.selection = hit; updateSelectionPanel();
+    } else {
+      const s = snapPoint(renderer.toWorld(px, py));
+      if (!isValidPosition(state.design, s.x, s.y)) { toast('そこには節点を置けません（岩や水の中です）。'); }
+      else if (state.pending) {
+        const before = state.design.nodes.length;
+        if (connect(state.pending, null, null, [s.x, s.y])) state.pending = state.design.nodes.length > before ? state.design.nodes[state.design.nodes.length - 1].id : state.pending;
       } else {
-        const s = snapPoint(renderer.toWorld(px, py));
-        if (!isValidPosition(state.design, s.x, s.y)) { toast('そこには節点を置けません（岩や水の中です）。'); }
-        else if (state.pending) {
-          const before = state.design.nodes.length;
-          if (connect(state.pending, null, null, [s.x, s.y])) state.pending = state.design.nodes.length > before ? state.design.nodes[state.design.nodes.length - 1].id : state.pending;
-        } else {
-          const near = state.design.nodes.find(o => Math.hypot(o.x - s.x, o.y - s.y) < 0.2);
-          if (near) state.pending = near.id;
-          else { beginChange(); state.pending = addNode(state.design, s.x, s.y); designChanged(); }
-        }
+        const near = state.design.nodes.find(o => Math.hypot(o.x - s.x, o.y - s.y) < 0.2);
+        if (near) state.pending = near.id;
+        else { beginChange(); state.pending = addNode(state.design, s.x, s.y); designChanged(); }
       }
     }
   } else if (dr.kind === 'move' && dr.began) {
@@ -360,7 +454,7 @@ function updateStats() {
 function updateButtons() {
   const b = $('startBtn');
   b.classList.toggle('pause', sim.phase === 'running');
-  b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度試験' : '▶ 試験スタート';
+  b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度走らせる' : '▶ テスト走行';
   b.disabled = sim.phase === 'collapsing';
   $('resetBtn').style.display = sim.hasResult ? '' : 'none';
   $('vehicleSelect').disabled = sim.active;
@@ -398,7 +492,14 @@ function memberLabel(id) {
 function updateResult() {
   const el = $('result');
   const ev = $('events');
-  const set = (cls, html) => { el.className = 'result ' + cls; el.innerHTML = html; };
+  const short = $('resultShort');
+  const set = (cls, html) => {
+    el.className = 'result ' + cls; el.innerHTML = html;
+    // キャンバス左下のモニターに見出しだけを出す
+    const m = html.match(/<h3>([\s\S]*?)<\/h3>/);
+    short.className = 'monitor-result ' + cls;
+    short.textContent = m ? m[1].replace(/<[^>]+>/g, '') : '';
+  };
   const carAt = x => x < 0 ? '橋に乗り始めた' : x > state.design.span ? '橋を渡り終える' : `${x.toFixed(1)} m 地点の`;
   const during = sim.events.filter(e => e.during).length;
   ev.innerHTML = sim.events.length ? '<ul>' + sim.events.filter(e => !e.during).map(e =>
@@ -407,7 +508,7 @@ function updateResult() {
 
   if (sim.phase === 'idle') {
     const c = state.check;
-    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>赤い丸（支点）から ✏️ ドラッグして部材を描きます。下の「構造サンプル」から形を選ぶこともできます。');
+    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。上の「構造サンプル」から形を選ぶこともできます。');
     if (!c.res.ok) {
       return set('unstable', `<h3>⚠ 構造が不安定です</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。
         ${c.res.nodeId ? '<b>紫の点線の節点</b>のまわりが動いてしまいます。' : ''}
@@ -418,7 +519,7 @@ function updateResult() {
     if (c.res.isolated?.length) notes.push(`どの部材にもつながっていない節点が ${c.res.isolated.length} 個あります（オレンジの点線）。計算では無視されます。`);
     if (c.res.maxRatio >= 1) notes.push('車が乗る前から、橋自身の重さ・雨・風で強度を超える部材があります。');
     if (notes.length) return set('warn', '<h3>試験の前に確認しよう</h3><ul>' + notes.map(n => `<li>${n}</li>`).join('') + '</ul>');
-    return set('', `<h3>準備OK</h3>「▶ 試験スタート」で <b>${state.vehicle.name}（${state.weightT} t）</b> を走らせます。どの部材に力が集中するか観察しよう。
+    return set('', `<h3>準備OK</h3>「▶ テスト走行」で <b>${state.vehicle.name}（${state.weightT} t）</b> を走らせます。どの部材に力が集中するか観察しよう。
       <br><span class="muted">車なしの状態（自重・雨・風）での最大負荷率：${(c.res.maxRatio * 100).toFixed(1)}%</span>`);
   }
   if (sim.phase === 'running' || sim.phase === 'paused') {
@@ -467,7 +568,8 @@ function updateSelectionPanel() {
   const el = $('selection');
   const s = state.selection;
   const d = state.design;
-  if (!s) { el.innerHTML = '<p class="muted">「↖ 選択・移動」で部材や節点をクリックすると、ここに詳しい情報が出ます。</p>'; return; }
+  $('selCard').hidden = !s;
+  if (!s) { el.innerHTML = ''; return; }
   if (s.type === 'member') {
     const m = d.members.find(x => x.id === s.id);
     if (!m) { state.selection = null; return updateSelectionPanel(); }
@@ -520,7 +622,8 @@ function updateHint() {
   const h = $('canvasHint');
   if (sim.hasResult) { h.textContent = ''; return; }
   const t = {
-    draw: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : '💡 点からドラッグして部材を描こう。左右の赤い丸（支点）をつなぐのが目標。三角形を作ると強くなるよ！',
+    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！',
+    line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。',
     select: '節点をドラッグして形を変えられます。部材をクリックすると材料を変えたり、力の大きさを見たりできます。',
     erase: 'クリック（またはなぞる）と部材や節点を消せます。',
   };
@@ -695,6 +798,7 @@ function bind() {
     if (state.inspect.ok && state.inspect.memberId) state.selection = { type: 'member', id: state.inspect.memberId };
     updateSelectionPanel(); renderInspect(); requestDraw();
   });
+  $('selClose').addEventListener('click', () => { state.selection = null; updateSelectionPanel(); requestDraw(); });
   $('clearHistory').addEventListener('click', () => { state.history = []; save(); renderHistory(); });
   $('startBtn').addEventListener('click', startOrPause);
   $('resetBtn').addEventListener('click', backToDesign);
@@ -706,7 +810,7 @@ function bind() {
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
     else if (k === 'escape') { state.pending = null; state.selection = null; state.drag = null; state.preview = null; updateSelectionPanel(); updateHint(); requestDraw(); }
     else if (k === 'delete' || k === 'backspace') { if (state.selection) { e.preventDefault(); deleteSelection(); } }
-    else if (k === 'd' || k === 's' || k === 'e') { state.tool = { d: 'draw', s: 'select', e: 'erase' }[k]; state.pending = null; updateButtons(); updateHint(); requestDraw(); }
+    else if (k === 'f' || k === 'l' || k === 's' || k === 'e') { state.tool = { f: 'free', l: 'line', s: 'select', e: 'erase' }[k]; state.pending = null; updateButtons(); updateHint(); requestDraw(); }
     else if (k === ' ') { e.preventDefault(); startOrPause(); }
   });
 

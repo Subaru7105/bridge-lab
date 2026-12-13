@@ -183,7 +183,11 @@ export class Renderer {
       }
       ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-      if (s.mode === 'edit' && m.mat === 'steel') {
+      if (m.road) {
+        ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (s.mode === 'edit' && m.mat === 'steel' && !m.road) {
         ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
@@ -252,6 +256,24 @@ export class Renderer {
 
   drawPreview(p) {
     const { ctx } = this;
+    if (p.kind === 'free') {
+      // なぞった軌跡（細い線）と、できあがる部材（太い点線）
+      ctx.strokeStyle = 'rgba(37,99,235,.35)'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      p.path.forEach(([x, y], i) => (i ? ctx.lineTo(this.sx(x), this.sy(y)) : ctx.moveTo(this.sx(x), this.sy(y))));
+      ctx.stroke();
+      if (p.pts.length > 1) {
+        ctx.strokeStyle = p.road ? '#334155' : MATERIALS[p.mat].color; ctx.lineWidth = 5; ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        p.pts.forEach((q, i) => (i ? ctx.lineTo(this.sx(q.x), this.sy(q.y)) : ctx.moveTo(this.sx(q.x), this.sy(q.y))));
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      for (const q of p.pts) {
+        ctx.beginPath(); ctx.arc(this.sx(q.x), this.sy(q.y), q.id ? 7 : 5, 0, Math.PI * 2);
+        ctx.fillStyle = q.id ? '#2563eb' : '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#2563eb'; ctx.stroke();
+      }
+      return;
+    }
     const ax = this.sx(p.a[0]), ay = this.sy(p.a[1]), bx = this.sx(p.b[0]), by = this.sy(p.b[1]);
     ctx.strokeStyle = p.ok ? (p.road ? '#334155' : MATERIALS[p.mat].color) : '#dc2626';
     ctx.lineWidth = 5; ctx.setLineDash([8, 6]); ctx.lineCap = 'round';
@@ -345,14 +367,14 @@ export class Renderer {
   }
 
   drawOverlay(s) {
-    const { ctx, W } = this;
+    const { ctx } = this;
     if (s.scaleLabel) {
-      ctx.font = '600 11px system-ui,sans-serif'; ctx.textAlign = 'right';
+      ctx.font = '600 11px system-ui,sans-serif'; ctx.textAlign = 'left';
       const text = s.scaleLabel;
       const tw = ctx.measureText(text).width;
       ctx.fillStyle = 'rgba(255,255,255,.88)';
-      ctx.beginPath(); ctx.roundRect(W - tw - 22, 34, tw + 14, 22, 6); ctx.fill();
-      ctx.fillStyle = '#334155'; ctx.fillText(text, W - 15, 49);
+      ctx.beginPath(); ctx.roundRect(12, 44, tw + 14, 22, 6); ctx.fill();
+      ctx.fillStyle = '#334155'; ctx.fillText(text, 19, 59);
     }
   }
 
