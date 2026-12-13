@@ -51,7 +51,7 @@ const browser = await chromium.launch({ executablePath: findChrome() });
 
 // テストの道具（axe の注入・待機）は CSP に止められるので、操作のテストは bypassCSP で行う。
 // CSP そのものは、下の「CSP を有効にしたまま起動できる」テストで確かめる。
-async function open(opts, enforceCsp = false) {
+async function open(opts, enforceCsp = false, keepList = false) {
   const ctx = await browser.newContext({ ...opts, bypassCSP: !enforceCsp });
   const page = await ctx.newPage();
   page.errors = [];
@@ -61,6 +61,8 @@ async function open(opts, enforceCsp = false) {
   await page.goto(BASE);
   await page.waitForSelector('#bridgeCanvas');
   await page.waitForTimeout(300);
+  // 初めて開くと依頼の一覧が出る。ふだんのテストはフリー設計で行う
+  if (!keepList) await page.click('#dlg [data-act=free]');
   return { ctx, page };
 }
 const text = (page, sel) => page.locator(sel).innerText();
@@ -287,6 +289,63 @@ console.log('■ PC（1440×900・マウス）');
     assert(!(await page.locator('#selCard').isVisible()), 'ポップアップが閉じない');
     await page.click('#undoBtn');
   });
+  let freeCount = 0;
+  await test('依頼を選ぶと依頼書が出て、条件が依頼どおりになる（車・谷の幅は変えられない）', async () => {
+    freeCount = +(await text(page, '#statCount'));
+    await page.click('#missionBtn');
+    assert(await page.locator('#dlg .mcard').count() === 5, '依頼が5つない');
+    await page.click('#dlg [data-arg=park]');
+    assert((await text(page, '#dlg')).includes('依頼書'), '依頼書が出ない');
+    await page.click('#dlg .primary');
+    assert(!(await page.locator('#dlg').isVisible()), '依頼書が閉じない');
+    const brief = await text(page, '#brief');
+    assert(brief.includes('谷 12 m') && brief.includes('軽自動車'), '依頼の帯: ' + brief);
+    assert(+(await text(page, '#statCount')) === 0, '依頼は空の状態から始まらない');
+    for (const sel of ['#vehicleSelect', '#weight', '#rain', '#spanSelect', '#bucklingToggle'])
+      assert(!(await page.locator(sel).isVisible()), `${sel} が依頼中も見えている`);
+  });
+  await test('依頼：渡れたら提出でき、依頼主の評価（点数・星）が出て、一覧に自己ベストが残る', async () => {
+    await page.click('.matbtn[data-mat=wood]');
+    await page.selectOption('#presetSelect', 'pratt');
+    await page.click('#startBtn'); await waitDone(page);
+    await page.waitForSelector('#dlg [data-act=submit]');
+    assert((await text(page, '#dlg')).includes('提出しますか'), '提出するか聞かれない');
+    await page.click('#dlg [data-act=submit]');
+    const total = await text(page, '#dlg .etotal');
+    assert(/\d+ \/ 100/.test(total), '点数が出ない: ' + total);
+    assert((await text(page, '#dlg .estars')).includes('★'), '星が出ない');
+    assert((await text(page, '#dlg')).includes('耐用年数'), '耐用年数が出ない');
+    const v = await axeCheck(page);
+    assert(v.length === 0, '評価画面のアクセシビリティ: ' + v.join('\n        '));
+    await page.click('#dlg [data-act=list]');
+    assert((await text(page, '#dlg [data-arg=park]')).includes('点'), '自己ベストが一覧に出ない');
+    await page.click('#dlg .dlg-head [data-act=close]');
+  });
+  await test('依頼：渡れない橋は提出できない', async () => {
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-arg=quarry]');
+    await page.click('#dlg .primary');
+    await page.selectOption('#presetSelect', 'warren'); // 木材のまま。ダンプ30tには耐えられない
+    await page.click('#startBtn'); await waitDone(page);
+    await page.waitForSelector('#dlg[open]');
+    assert((await text(page, '#dlg')).includes('提出できません'), await text(page, '#dlg'));
+    assert(await page.locator('#dlg [data-act=submit]').count() === 0, '提出ボタンが出ている');
+    await page.click('#dlg .primary');
+  });
+  await test('フリー設計にもどると、前の設計と条件がもどる。依頼の設計も残っている', async () => {
+    await page.click('#resetBtn');
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-act=free]');
+    assert(+(await text(page, '#statCount')) === freeCount, `部材数 ${await text(page, '#statCount')}（もとは ${freeCount}）`);
+    assert(await page.locator('#vehicleSelect').isVisible(), '車の選択がもどらない');
+    assert(!(await page.locator('#brief').isVisible()), '依頼の帯が残っている');
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-arg=park]');
+    await page.click('#dlg .primary');
+    assert(+(await text(page, '#statCount')) > 0, '依頼の設計が消えた');
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-act=free]');
+  });
   await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
     const v = await axeCheck(page);
     assert(v.length === 0, v.join('\n        '));
@@ -298,7 +357,16 @@ console.log('■ PC（1440×900・マウス）');
 // ---------- スマートフォン ----------
 console.log('■ スマートフォン（390×844・タッチ）');
 {
-  const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, false, true);
+  await test('初めて開くと依頼の一覧が出て、画面からはみ出さない', async () => {
+    assert(await page.locator('#dlg').isVisible(), '依頼の一覧が出ない');
+    assert(await page.locator('#dlg .mcard').count() === 5, '依頼が5つない');
+    const box = await page.locator('#dlg').boundingBox();
+    assert(box.x >= 0 && box.x + box.width <= 390, `一覧がはみ出している（${box.x}〜${box.x + box.width}）`);
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join('\n        '));
+    await page.tap('#dlg [data-act=free]');
+  });
   await test('横スクロールが出ない', async () => {
     assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '横にはみ出している');
   });

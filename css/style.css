@@ -197,6 +197,69 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; marg
 .tips { margin-top: 8px; color: var(--muted); }
 .disclaimer { font-size: 11px; line-height: 1.6; color: var(--muted); margin: 14px auto 0; padding: 0 16px; max-width: 1600px; }
 
+/* ---------- 依頼（ミッション） ---------- */
+/* 依頼で決まる条件（車・重さ・雨・風・谷の幅・座屈）は、依頼モードではしまう */
+body.mission .freeonly { display: none !important; }
+body.mission .condbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.missionbtn { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; }
+.brief {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 6px 16px; background: #eff6ff; border-bottom: 1px solid #bfdbfe; font-size: 13px; color: #1e3a8a;
+}
+.brief[hidden] { display: none; }
+.brief .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.brief .chips > span { background: #fff; border: 1px solid #bfdbfe; border-radius: 999px; padding: 1px 9px; font-size: 12px; white-space: nowrap; }
+.brief .chips > span.over { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; font-weight: 700; }
+.brief button { margin-left: auto; padding: 4px 10px; font-size: 12px; }
+
+.dlg { width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; border: 0; border-radius: 16px; padding: 18px 20px; box-shadow: 0 24px 60px rgba(15,23,42,.3); color: var(--ink); background: #fff; }
+.dlg::backdrop { background: rgba(15,23,42,.45); }
+.dlg p { font-size: 14px; line-height: 1.7; margin: 8px 0; }
+.dlg .muted { font-size: 12px; }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.dlg-head h2 { font-size: 18px; margin: 0; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.btnrow button { padding: 9px 16px; }
+.mlist { display: grid; gap: 8px; margin: 10px 0; }
+.mcard { white-space: normal; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; }
+.mcard.current { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.2); }
+.mcard .lv { background: #1d4ed8; color: #fff; border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 800; }
+.mcard .ic { font-size: 26px; }
+.mcard .t { display: flex; flex-direction: column; min-width: 0; }
+.mcard .t small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.mcard .best { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
+.mcard .best .st { display: block; color: #b45309; font-size: 15px; letter-spacing: 1px; }
+.freebtn { margin-top: 4px; }
+.letter { background: #fffdf5; border: 1px solid #f1e3b5; border-radius: 12px; padding: 12px 14px; margin-top: 8px; }
+.letter .from { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.letter .from .ic { font-size: 30px; }
+.letter .req { font-size: 15px; }
+.specs { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+.specs th, .specs td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #f1e3b5; }
+.specs th { color: #78350f; width: 8.5em; font-weight: 700; }
+.weights { font-size: 12px; color: #78350f; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 6px; }
+.weights span { background: #fff; border: 1px solid #f1e3b5; border-radius: 999px; padding: 1px 9px; font-weight: 700; }
+.mini { margin: 4px 0; padding-left: 1.3em; font-size: 13px; line-height: 1.7; }
+.ngtext { color: #b91c1c; }
+.eval { text-align: center; margin: 6px 0 10px; }
+.estars { font-size: 40px; color: #d97706; letter-spacing: 4px; line-height: 1.1; }
+.eval.ng .estars { color: #94a3b8; }
+.etotal { font-size: 15px; color: #334155; }
+.etotal b { font-size: 34px; color: var(--ink); }
+.newbest { display: inline-block; margin-top: 4px; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 2px 12px; font-size: 13px; font-weight: 700; }
+.voice { display: flex; gap: 10px; align-items: flex-start; }
+.voice .ic { font-size: 34px; line-height: 1; }
+.voice .bubble { flex: 1; background: #f1f5f9; border-radius: 4px 14px 14px 14px; padding: 4px 12px; }
+.voice .bubble p { font-size: 14px; margin: 6px 0; }
+.erows { display: grid; gap: 8px; margin-top: 12px; }
+.erow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(60px, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+.elabel { display: flex; flex-direction: column; }
+.elabel span { color: var(--muted); font-size: 12px; }
+.ebar { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.ebar i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #16a34a); border-radius: 999px; }
+.escore { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.escore small { color: var(--muted); font-weight: 500; }
+
 /* ---------- レスポンシブ ---------- */
 @media (max-width: 1280px) {
   .condbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -241,6 +304,17 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; marg
   .selpop { position: static; width: auto; max-width: none; max-height: none; margin: 8px 10px 0; box-shadow: none; }
   .condbar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; }
   .details { grid-template-columns: 1fr; padding: 10px 10px 0; }
+  .missionbtn { flex: 1; min-width: 0; max-width: none; }
+  body:not(.mission) .missionbtn { flex: none; }
+  .brief { padding: 6px 10px; font-size: 12px; gap: 6px; }
+  .brief .who { display: none; } /* 依頼名は上のボタンに出ている */
+  .brief .chips > span { font-size: 11px; padding: 0 7px; }
+  body.mission .condbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dlg { padding: 14px; }
+  .mcard { grid-template-columns: auto 1fr auto; }
+  .mcard .ic { display: none; }
+  .erow { grid-template-columns: 1fr auto; }
+  .erow .ebar { grid-column: 1 / -1; grid-row: 2; }
 }
 
 /* 動きを減らす設定のときは、画面の切り替え効果を止める（車の走行と崩壊は試験の内容なので残す） */

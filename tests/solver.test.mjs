@@ -1,9 +1,10 @@
 // 計算ロジックの検証（node tests/solver.test.mjs で実行）
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
-import { MATERIALS, VEHICLES, G } from '../js/data.js';
+import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
 import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember } from '../js/model.js';
-import { staticCheck, estimateLimit, Simulation, structureOf } from '../js/sim.js';
+import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf } from '../js/sim.js';
+import { evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate } from '../js/mission.js';
 import { buildLoads } from '../js/loads.js';
 
 let pass = 0;
@@ -194,6 +195,61 @@ test('不安定な構造 → unstable（破損とは区別）', () => {
   const s = runSim(presetDesign('frame', 20), VEHICLES[0], 1);
   assert.equal(s.outcome, 'unstable');
   assert.equal(s.events.filter(e => !e.during).length, 0, '静的計算での破断はないはず');
+});
+
+console.log('■ 依頼の採点・耐用年数');
+test('依頼データ：谷の幅・車がそろっていて、配点の合計が100', () => {
+  assert.equal(MISSIONS.length, 5);
+  for (const m of MISSIONS) {
+    assert.ok(SPANS.includes(m.span), m.id + ' span');
+    assert.ok(missionVehicle(m), m.id + ' vehicle');
+    assert.equal(m.weights.safety + m.weights.cost + m.weights.life, 100, m.id + ' weights');
+  }
+});
+test('負荷率：限界重量の車を載せると、最大負荷率がちょうど 100%', () => {
+  const d = presetDesign('warren', 20, 'wood'), v = VEHICLES[0], cond = { rain: 0, wind: 0, windDir: 'right' };
+  const lim = estimateLimit(d, cond, v, { buckling: true });
+  const dem = demandRatios(d, cond, v, lim.limitT, { buckling: true });
+  close(Math.max(...dem.ratios.values()), 1, 1e-6, 'max ratio');
+});
+test('耐用年数：力に余裕があり雨がなければ材料の基本年数。雨と大きな力で短くなる', () => {
+  const d = presetDesign('warren', 20, 'steel');
+  const low = new Map(d.members.map(m => [m.id, 0.3]));
+  close(serviceLife(d, { rain: 0 }, low).years, MATERIALS.steel.life, 1e-9);
+  close(serviceLife(d, { rain: 2 }, low).years, MATERIALS.steel.life * (1 - MATERIALS.steel.rainSens), 1e-9);
+  const hi = new Map(low); hi.set(d.members[3].id, 1.0);
+  const r = serviceLife(d, { rain: 0 }, hi);
+  close(r.years, MATERIALS.steel.life * 0.5, 1e-9, '負荷率100%で半分');
+  assert.equal(r.memberId, d.members[3].id, 'いちばん短い部材で決まる');
+  // カーボンは雨の影響を受けない
+  const c = presetDesign('warren', 20, 'cfrp');
+  close(serviceLife(c, { rain: 2 }, new Map()).years, MATERIALS.cfrp.life, 1e-9);
+});
+test('得点の割合：安全率2倍・予算の60%・希望の1.5倍で満点、希望に届かないと大きく減点', () => {
+  close(safetyRate(2), 1, 1e-9); close(safetyRate(1), 0, 1e-9); close(safetyRate(1.5), 0.5, 1e-9);
+  close(costRate(60, 100), 1, 1e-9); close(costRate(100, 100), 0.2, 1e-9); assert.equal(costRate(101, 100), 0);
+  close(lifeRate(45, 30), 1, 1e-9); close(lifeRate(30, 30), 0.6, 1e-9); assert.ok(lifeRate(29, 30) < 0.3);
+});
+test('採点：渡れない・予算オーバーは受け取らない（0点）', () => {
+  const m = MISSIONS[0];
+  const ng = evaluateSubmission(presetDesign('pratt', m.span, 'wood'), m, 'collapsed');
+  assert.equal(ng.accepted, false); assert.equal(ng.total, 0); assert.equal(ng.stars, 0);
+  const over = evaluateSubmission(presetDesign('pratt', m.span, 'cfrp'), m, 'success');
+  assert.equal(over.accepted, false); assert.ok(over.reasons.join('').includes('予算'));
+});
+test('採点：Lv1 は木材のプラットトラスで★3、Lv2 は雨のため木材だと耐用年数が足りない', () => {
+  const r1 = evaluateSubmission(presetDesign('pratt', 12, 'wood'), MISSIONS[0], 'success');
+  assert.ok(r1.accepted); assert.equal(r1.stars, 3, JSON.stringify(r1.scores));
+  const r2 = evaluateSubmission(presetDesign('warren', 16, 'wood'), MISSIONS[1], 'success');
+  assert.ok(r2.metrics.life < MISSIONS[1].life, '木材なのに希望年数に届いている');
+  const r2g = evaluateSubmission(presetDesign('warren', 16, 'glulam'), MISSIONS[1], 'success');
+  assert.ok(r2g.scores.life > r2.scores.life, '集成材のほうが耐用年数の点が高いはず');
+});
+test('採点：Lv3〜5 は全部を鉄にすると予算オーバーか、コストの点が低い（材料の使い分けが必要）', () => {
+  for (const m of MISSIONS.slice(2)) {
+    const r = evaluateSubmission(presetDesign('warren', m.span, 'steel'), m, 'success');
+    assert.ok(!r.accepted || r.rates.cost < 0.5, `${m.id}: ${JSON.stringify(r.rates)}`);
+  }
 });
 
 console.log(`\n${pass} 件成功` + (process.exitCode ? '（失敗あり）' : ''));
