@@ -102,6 +102,26 @@ console.log('■ セキュリティヘッダー（vercel.json）');
 console.log('■ PC（1440×900・マウス）');
 {
   const { ctx, page } = await open({ viewport: { width: 1440, height: 900 } });
+
+  await test('初めはボタンが少なく、「⚙ 詳細設定」で残りが出る（開いた状態は覚えている）', async () => {
+    const shown = async sel => page.locator(sel).isVisible();
+    for (const sel of ['[data-tool=free]', '[data-tool=erase]', '#undoBtn', '#roadToggle', '.matbtn[data-mat=wood]', '#startBtn', '#vehicleSelect'])
+      assert(await shown(sel), `${sel} が見えない`);
+    for (const sel of ['[data-tool=line]', '[data-tool=select]', '#redoBtn', '#clearBtn', '#presetSelect', '#condbar'])
+      assert(!(await shown(sel)), `${sel} が初めから見えている`);
+    await page.click('#advBtn');
+    for (const sel of ['[data-tool=line]', '#clearBtn', '#presetSelect', '#condbar'])
+      assert(await shown(sel), `${sel} が詳細設定で出ない`);
+    await page.reload(); await page.waitForSelector('#bridgeCanvas');
+    assert(await shown('#condbar'), '開いた状態が保たれない');
+    // 直線を選んだまま閉じると、手描きにもどる
+    await page.click('[data-tool=line]'); await page.click('#advBtn');
+    assert(await page.locator('.tool.active').getAttribute('data-tool') === 'free', '手描きにもどらない');
+    // キーボードで直線を選ぶと、詳細設定が開く
+    await page.keyboard.press('l');
+    assert(await shown('[data-tool=line]'), 'L キーで詳細設定が開かない');
+    await page.keyboard.press('f');
+  });
   await page.locator('#speed').fill('4');
 
   await test('起動すると標準の橋が表示され、エラーが出ない', async () => {
@@ -281,6 +301,12 @@ console.log('■ スマートフォン（390×844・タッチ）');
   const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await test('横スクロールが出ない', async () => {
     assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '横にはみ出している');
+  });
+  await test('初めは詳細設定がしまわれていて、タップで開ける', async () => {
+    assert(!(await page.locator('#condbar').isVisible()), '条件のバーが初めから見えている');
+    await page.tap('#advBtn');
+    assert(await page.locator('#condbar').isVisible(), '詳細設定が開かない');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '開くと横にはみ出す');
   });
   await test('指のドラッグで部材を描き、タップで節点を置ける（直線ツール）', async () => {
     await page.click('#clearBtn');
