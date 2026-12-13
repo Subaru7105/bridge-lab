@@ -1,0 +1,20 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 計算ロジックのテスト（理論解との比較・挙動の確認）
+      - run: npm test
+      # ブラウザでの動作確認とアクセシビリティ検査（ランナーに入っている Chrome を使う）
+      - run: npm run e2e

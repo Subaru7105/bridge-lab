@@ -1,0 +1,231 @@
+// ブラウザでの動作確認とアクセシビリティ検査（npm run e2e）
+// - vercel.json と同じセキュリティヘッダーを付けて配信し、CSP で壊れないことも確かめる
+// - Chrome の場所は CHROME_PATH で指定できる（未指定なら一般的な場所を探す）
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { chromium } from 'playwright-core';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+
+// ---------- 静的サーバー（vercel.json のヘッダー付き） ----------
+const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+const headers = Object.fromEntries(vercel.headers[0].headers.map(h => [h.key, h.value]));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const file = path.join(ROOT, url === '/' ? 'index.html' : url);
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { ...headers, 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+
+function findChrome() {
+  const cands = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean);
+  const hit = cands.find(p => fs.existsSync(p));
+  if (!hit) throw new Error('Chrome が見つかりません。CHROME_PATH で場所を指定してください。');
+  return hit;
+}
+
+// ---------- テストの道具 ----------
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  try { await fn(); pass++; console.log('  ok  ', name); }
+  catch (e) { fail++; console.log('  FAIL', name, '\n       ', e.message); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+const browser = await chromium.launch({ executablePath: findChrome() });
+
+// テストの道具（axe の注入・待機）は CSP に止められるので、操作のテストは bypassCSP で行う。
+// CSP そのものは、下の「CSP を有効にしたまま起動できる」テストで確かめる。
+async function open(opts, enforceCsp = false) {
+  const ctx = await browser.newContext({ ...opts, bypassCSP: !enforceCsp });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', e => page.errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text()); });
+  page.on('dialog', d => d.accept());
+  await page.goto(BASE);
+  await page.waitForSelector('#bridgeCanvas');
+  await page.waitForTimeout(300);
+  return { ctx, page };
+}
+const text = (page, sel) => page.locator(sel).innerText();
+async function waitDone(page, ms = 30000) {
+  await page.waitForFunction(() => document.getElementById('status').textContent.includes('完了'), null, { timeout: ms });
+}
+/** 世界座標（m）→ 画面座標。render.js の fit() と同じ計算 */
+async function toScreen(page, span = 20) {
+  const box = await page.locator('#bridgeCanvas').boundingBox();
+  const xr = span + 9, yr = 16.7;
+  const s = Math.min(box.width / xr, box.height / yr);
+  const ox = (box.width - xr * s) / 2 + 4.5 * s, oy = (box.height - yr * s) / 2 + 8.5 * s;
+  return (x, y) => ({ x: box.x + ox + x * s, y: box.y + oy - y * s });
+}
+async function axeCheck(page) {
+  await page.addScriptTag({ content: AXE });
+  const r = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations
+    .map(v => `${v.id}（${v.impact}）: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' / ')}`));
+  return r;
+}
+
+// ---------- CSP ----------
+console.log('■ セキュリティヘッダー（vercel.json）');
+{
+  const { ctx, page } = await open({ viewport: { width: 1440, height: 900 } }, true);
+  await test('CSP を有効にしたまま起動でき、エラーが出ない', async () => {
+    assert(+(await text(page, '#statCount')) === 19, '部材数が19本ではない');
+    await page.click('#startBtn');
+    await page.waitForTimeout(1500);
+    assert((await text(page, '#status')).includes('試験中') || (await text(page, '#status')).includes('完了'), '試験が始まらない');
+    assert(page.errors.length === 0, page.errors.join(' / '));
+  });
+  await ctx.close();
+}
+
+// ---------- PC ----------
+console.log('■ PC（1440×900・マウス）');
+{
+  const { ctx, page } = await open({ viewport: { width: 1440, height: 900 } });
+  await page.locator('#speed').fill('4');
+
+  await test('起動すると標準の橋が表示され、エラーが出ない', async () => {
+    assert(+(await text(page, '#statCount')) === 19, '部材数が19本ではない');
+    assert((await text(page, '#result')).includes('準備OK'), '準備OKが出ない');
+    assert(page.errors.length === 0, page.errors.join(' / '));
+  });
+  await test('軽自動車は渡りきる', async () => {
+    await page.click('#startBtn'); await waitDone(page);
+    assert((await text(page, '#result')).includes('渡りきった'), await text(page, '#result'));
+  });
+  await test('一時停止・再開ができる', async () => {
+    await page.click('#startBtn'); await page.waitForTimeout(300);
+    await page.click('#startBtn');
+    assert((await text(page, '#status')).includes('一時停止'), '一時停止にならない');
+    await page.click('#startBtn');
+    assert((await text(page, '#status')).includes('試験中'), '再開しない');
+    await waitDone(page);
+  });
+  await test('大型ダンプ30tでは部材が壊れて崩れる', async () => {
+    await page.selectOption('#vehicleSelect', '7');
+    await page.click('#startBtn'); await waitDone(page);
+    const r = await text(page, '#result');
+    assert(r.includes('崩れた') || r.includes('落ちて'), r);
+    assert((await text(page, '#events')).includes('💥'), '破断の記録がない');
+  });
+  await test('試験の記録に結果が残る', async () => {
+    assert(await page.locator('#history tbody tr').count() >= 3, '記録が3件未満');
+  });
+  await test('四角形だけの構造は「構造が不安定」と表示する', async () => {
+    await page.click('#resetBtn');
+    await page.selectOption('#presetSelect', 'frame');
+    assert((await text(page, '#result')).includes('構造が不安定'), '不安定と出ない');
+  });
+  await test('マウスのドラッグで部材を描ける', async () => {
+    await page.click('#clearBtn');
+    const P = await toScreen(page);
+    const drag = async (a, b) => { await page.mouse.move(P(...a).x, P(...a).y); await page.mouse.down(); await page.mouse.move(P(...b).x, P(...b).y, { steps: 6 }); await page.mouse.up(); };
+    for (let x = 0; x < 20; x += 5) await drag([x, 0], [x + 5, 0]);
+    await page.click('#roadToggle');
+    for (let x = 0; x < 20; x += 5) { await drag([x, 0], [x + 2.5, 3]); await drag([x + 2.5, 3], [x + 5, 0]); }
+    for (let x = 2.5; x < 17.5; x += 5) await drag([x, 3], [x + 5, 3]);
+    assert(+(await text(page, '#statCount')) === 15, '部材数 ' + await text(page, '#statCount'));
+    assert((await text(page, '#result')).includes('準備OK'), await text(page, '#result'));
+  });
+  await test('節点をドラッグで動かせる・元に戻せる', async () => {
+    await page.click('[data-tool=select]');
+    const P = await toScreen(page);
+    await page.mouse.move(P(7.5, 3).x, P(7.5, 3).y); await page.mouse.down();
+    await page.mouse.move(P(7.5, 4.5).x, P(7.5, 4.5).y, { steps: 6 }); await page.mouse.up();
+    assert((await text(page, '#selection')).includes('y = 4.50'), await text(page, '#selection'));
+    await page.click('#undoBtn');
+    await page.mouse.click(P(7.5, 3).x, P(7.5, 3).y);
+    assert((await text(page, '#selection')).includes('y = 3.00'), '元に戻らない');
+  });
+  await test('消去ツールで部材と節点を消せる（節点を消すとつながる部材も消える）', async () => {
+    await page.click('[data-tool=erase]');
+    const P = await toScreen(page);
+    const n0 = +(await text(page, '#statCount'));
+    await page.mouse.click(P(15, 3).x, P(15, 3).y); // 上弦材の中央
+    const n1 = +(await text(page, '#statCount'));
+    assert(n1 === n0 - 1, `部材 ${n0}→${n1}`);
+    await page.mouse.click(P(17.5, 3).x, P(17.5, 3).y); // 右端の上の節点（残り2本の斜材）
+    const n2 = +(await text(page, '#statCount'));
+    assert(n2 === n1 - 2, `節点削除 ${n1}→${n2}`);
+    await page.click('#undoBtn'); await page.click('#undoBtn');
+    assert(+(await text(page, '#statCount')) === n0, '元に戻らない');
+  });
+  await test('部材の材料を変えるとコストが変わる', async () => {
+    const before = await text(page, '#statCost');
+    await page.click('[data-tool=select]');
+    const P = await toScreen(page);
+    await page.mouse.click(P(10, 3).x, P(10, 3).y); // 上弦材
+    await page.selectOption('#selMat', 'steel');
+    assert(await text(page, '#statCost') !== before, 'コストが変わらない');
+  });
+  await test('「標準の橋」に戻せる', async () => {
+    await page.selectOption('#presetSelect', 'warren');
+    assert(+(await text(page, '#statCount')) === 19, '部材数が19本ではない');
+  });
+  await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join('\n        '));
+  });
+  await test('最後までコンソールエラーなし', async () => { assert(page.errors.length === 0, page.errors.join(' / ')); });
+  await ctx.close();
+}
+
+// ---------- スマートフォン ----------
+console.log('■ スマートフォン（390×844・タッチ）');
+{
+  const { ctx, page } = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await test('横スクロールが出ない', async () => {
+    assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '横にはみ出している');
+  });
+  await test('指のドラッグで部材を描き、タップで節点を置ける', async () => {
+    await page.click('#clearBtn');
+    const P = await toScreen(page);
+    const cdp = await ctx.newCDPSession(page);
+    const drag = async (a, b) => {
+      const A = P(...a), B = P(...b);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [A] });
+      for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: A.x + (B.x - A.x) * i / 6, y: A.y + (B.y - A.y) * i / 6 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await drag([0, 0], [10, 0]); await drag([10, 0], [20, 0]);
+    assert(+(await text(page, '#statCount')) === 2, '部材数 ' + await text(page, '#statCount'));
+    const t1 = P(5, 4), t2 = P(15, 4);
+    await page.touchscreen.tap(t1.x, t1.y); await page.touchscreen.tap(t2.x, t2.y);
+    assert(+(await text(page, '#statCount')) === 3, 'タップでつながらない');
+  });
+  await test('タップで試験を走らせられる', async () => {
+    await page.selectOption('#presetSelect', 'warren');
+    await page.locator('#speed').fill('4');
+    await page.tap('#startBtn'); await waitDone(page);
+    assert((await text(page, '#result')).includes('渡りきった'), await text(page, '#result'));
+  });
+  await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join('\n        '));
+  });
+  await test('コンソールエラーなし', async () => { assert(page.errors.length === 0, page.errors.join(' / ')); });
+  await ctx.close();
+}
+
+await browser.close();
+server.close();
+console.log(`\n${pass} 件成功、${fail} 件失敗`);
+process.exitCode = fail ? 1 : 0;

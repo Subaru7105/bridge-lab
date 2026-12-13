@@ -1,0 +1,13 @@
+{
+  "name": "bridge-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/solver.test.mjs",
+    "e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.2",
+    "playwright-core": "^1.49.1"
+  }
+}

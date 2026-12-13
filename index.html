@@ -2,381 +2,158 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ブリッジ・ラボ｜丈夫な橋を設計しよう</title>
-<style>
-  :root{--bg:#f3f6fa;--panel:#fff;--ink:#172033;--muted:#64748b;--line:#dce3ec;--accent:#2563eb;--accent2:#0f766e;--danger:#dc2626;--shadow:0 8px 26px rgba(15,23,42,.07)}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-  .topbar{height:68px;background:#14233b;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 24px;gap:16px}
-  .brand{display:flex;align-items:center;gap:12px;font-weight:800;font-size:18px;letter-spacing:.02em}
-  .brandmark{width:34px;height:34px;border-radius:10px;background:#2d6cdf;display:grid;place-items:center;font-size:20px}
-  .topnote{font-size:12px;color:#c8d4e8}
-  .app{max-width:1440px;margin:0 auto;padding:20px;display:grid;grid-template-columns:320px minmax(0,1fr);gap:18px}
-  .panel,.workspace{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
-  .panel{padding:18px;height:max-content}
-  h1{font-size:20px;margin:0 0 5px} .sub{font-size:12px;color:var(--muted);line-height:1.6;margin:0 0 16px}
-  .section{border-top:1px solid #edf1f5;padding-top:15px;margin-top:15px}
-  .section h2{font-size:13px;margin:0 0 11px;color:#334155;letter-spacing:.02em}
-  .modegrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-  button,select{font:inherit}
-  button{cursor:pointer;border:1px solid var(--line);background:#fff;color:#243047;border-radius:9px;padding:9px 11px;font-size:12px;font-weight:650;transition:.15s}
-  button:hover{border-color:#8ba9da;background:#f8fbff}
-  button.active{background:#eaf1ff;border-color:#76a0ec;color:#1749a5;box-shadow:inset 0 0 0 1px #b9cff8}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  button.primary:hover{background:#1d4ed8}
-  button.danger{color:#b91c1c}
-  .wide{width:100%}
-  .field{margin:10px 0 0}
-  .labelrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:12px;color:#475569}
-  output{font-variant-numeric:tabular-nums;color:#0f172a;font-weight:750}
-  input[type=range]{width:100%;accent-color:var(--accent)}
-  select{width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:#fff;color:#1e293b;font-size:12px}
-  .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-  .hint{font-size:11px;line-height:1.65;color:var(--muted);background:#f6f8fb;border-radius:9px;padding:10px;margin-top:10px}
-  .materialline{display:flex;align-items:center;gap:8px;font-size:11px;color:#64748b;margin-top:8px}
-  .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
-  .workspace{padding:14px;min-width:0}
-  .workhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2px 3px 12px}
-  .worktitle{font-size:14px;font-weight:750}
-  .status{font-size:11px;padding:6px 10px;border-radius:999px;background:#eef2f7;color:#475569;white-space:nowrap}
-  .status.running{background:#dcfce7;color:#166534}
-  .canvaswrap{position:relative;border:1px solid #dce5ef;border-radius:12px;overflow:hidden;background:#fbfdff;min-height:500px}
-  canvas{width:100%;height:560px;display:block;touch-action:manipulation}
-  .canvaslegend{display:flex;flex-wrap:wrap;gap:14px;padding:10px 5px 2px;font-size:11px;color:#64748b}
-  .legenditem{display:flex;align-items:center;gap:6px}
-  .swatch{width:18px;height:4px;border-radius:4px;display:inline-block}
-  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:13px}
-  .metric{border:1px solid var(--line);border-radius:11px;padding:11px 12px;background:#fff;min-width:0}
-  .metric .name{font-size:10px;color:var(--muted)}
-  .metric .val{font-size:19px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
-  .metric .unit{font-size:10px;color:var(--muted);font-weight:500}
-  .result{margin-top:12px;padding:11px 13px;border-radius:10px;background:#f1f5f9;font-size:12px;line-height:1.65;color:#334155}
-  .result.good{background:#ecfdf5;color:#166534}.result.bad{background:#fef2f2;color:#991b1b}.result.warn{background:#fffbeb;color:#92400e}
-  .below{max-width:1440px;margin:0 auto;padding:0 20px 24px;color:#64748b;font-size:11px;line-height:1.65}
-  .modalnote{font-size:10px;color:#94a3b8;margin-top:10px}
-  @media(max-width:900px){.app{grid-template-columns:1fr}.panel{order:2}.workspace{order:1}.canvaswrap{min-height:400px}canvas{height:460px}}
-  @media(max-width:560px){.app{padding:10px;gap:10px}.topbar{padding:0 14px}.topnote{display:none}.workspace{padding:8px}.metrics{grid-template-columns:1fr 1fr}.metric:last-child{grid-column:span 2}canvas{height:400px}.panel{padding:14px}}
-</style>
+<meta name="description" content="技術科「丈夫な製品を作る工夫」のための、橋の設計・強度シミュレーター。節点と部材で橋を作り、車・雨・風で試験します。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Cpath d='M8 44h48M12 44l10-16 10 16 10-16 10 16M22 28h20' stroke='white' stroke-width='5' fill='none' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><div class="brandmark">⌁</div><span>BRIDGE LAB <span style="font-weight:400;color:#b8c9e3">/ ブリッジ・ラボ</span></span></div>
-  <div class="topnote">設計して、試して、もっと丈夫に。</div>
+  <div class="brand">
+    <div class="brandmark" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="26" height="26"><path d="M6 44h52M11 44l10-16 10 16 10-16 10 16M21 28h20" stroke="white" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </div>
+    <div>
+      <div class="brandname">ブリッジ・ラボ <span>〜材料×構造シミュレーター〜</span></div>
+      <div class="brandsub">設計して、試して、もっと丈夫に。</div>
+    </div>
+  </div>
+  <div class="stats" role="region" aria-label="設計の概要" tabindex="0">
+    <div class="stat"><span>総重量</span><b id="statMass">0</b><small>kg</small></div>
+    <div class="stat"><span>総コスト</span><b id="statCost">0.0</b><small>万円</small></div>
+    <div class="stat"><span>部材数</span><b id="statCount">0</b><small>本</small></div>
+    <div class="stat"><span>最大負荷率</span><b id="statRatio">—</b><small>%</small></div>
+    <div class="stat"><span>最大変形</span><b id="statDisp">—</b><small>mm</small></div>
+  </div>
 </header>
+
 <main class="app">
-  <aside class="panel">
-    <h1>橋を設計しよう</h1>
-    <p class="sub">節点（点）と部材（線）を組み合わせて橋を作り、車や自然の力に耐えられるか試します。</p>
-
-    <div class="section" style="border-top:0;padding-top:0;margin-top:0">
-      <h2>1. 設計ツール</h2>
-      <div class="modegrid">
-        <button class="mode active" data-mode="select">↖ 選択</button>
-        <button class="mode" data-mode="node">＋ 節点を追加</button>
-        <button class="mode" data-mode="member">／ 部材をつなぐ</button>
-        <button class="mode" data-mode="delete">⌫ 削除</button>
+  <section class="workspace" aria-label="設計・シミュレーション画面">
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="設計ツール">
+        <button class="tool active" data-tool="draw" title="ドラッグで部材を描く／クリックで節点を置く (D)">✏️ 描く</button>
+        <button class="tool" data-tool="select" title="節点を動かす・部材を選ぶ (S)">↖ 選択・移動</button>
+        <button class="tool" data-tool="erase" title="クリックで消す (E)">⌫ 消去</button>
       </div>
-      <div class="field">
-        <div class="labelrow"><label for="material">新しく作る部材の材質</label></div>
-        <select id="material"><option value="wood">木材</option><option value="steel">鉄骨</option></select>
+      <label class="check"><input type="checkbox" id="roadToggle" checked> 道路面として描く</label>
+      <label class="check"><input type="checkbox" id="snapToggle" checked> 方眼に合わせる</label>
+      <div class="seg">
+        <button id="undoBtn" title="元に戻す (Ctrl+Z)">↩ 戻る</button>
+        <button id="redoBtn" title="やり直し (Ctrl+Y)">↪</button>
+        <button id="clearBtn" class="danger" title="部材をすべて消す">全消去</button>
       </div>
-      <div class="actions">
-        <button id="resetDesign">標準の橋に戻す</button>
-        <button id="allWood">全部材を木材に戻す</button>
+      <div class="toolbar-right">
+        <select id="presetSelect" aria-label="構造サンプル"></select>
+        <select id="spanSelect" aria-label="谷の幅"></select>
       </div>
-      <div class="hint" id="modeHint">節点や部材をクリックして選択します。部材を選ぶと材質を変更できます。</div>
-      <div class="materialline"><span class="dot" style="background:#b77936"></span>木材 <span class="dot" style="background:#64748b;margin-left:8px"></span>鉄骨</div>
     </div>
 
-    <div class="section">
-      <h2>2. 試験条件</h2>
-      <div class="field">
-        <div class="labelrow"><label for="vehicleLoad">車の重さ</label><output id="vehicleLoadOut">8 t</output></div>
-        <input id="vehicleLoad" type="range" min="1" max="30" value="8" step="1">
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="rainLoad">雨水による追加荷重（模擬）</label><output id="rainLoadOut">0 kN/m</output></div>
-        <input id="rainLoad" type="range" min="0" max="4" value="0" step="0.2">
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="windLoad">横風の力（模擬）</label><output id="windLoadOut">0 kN</output></div>
-        <input id="windLoad" type="range" min="0" max="30" value="0" step="1">
-      </div>
-      <div class="actions">
+    <div class="matbar" role="radiogroup" aria-label="材料選択" id="matbar"></div>
+    <div class="matinfo" id="matinfo"></div>
+
+    <div class="canvaswrap" id="canvaswrap">
+      <canvas id="bridgeCanvas" aria-label="橋の設計キャンバス"></canvas>
+      <div class="simbar">
         <button id="startBtn" class="primary">▶ 試験スタート</button>
-        <button id="resetSim">↺ 最初に戻す</button>
+        <button id="resetBtn">↺ 設計にもどる</button>
+        <span class="status" id="status">設計モード</span>
       </div>
-      <div class="hint">車が橋を渡る間、荷重位置を動かして計算します。雨は橋面への追加荷重、風は横方向の力として簡略化しています。</div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="canvas-hint" id="canvasHint"></div>
     </div>
 
-    <div class="section">
-      <h2>3. 観察のヒント</h2>
-      <div class="hint" style="margin-top:0">・三角形を組み合わせると、形が変わりにくい構造になります。<br>・部材が赤くなったら、負荷が設定した目安の強度を超えています。<br>・部材を増やすだけでなく、配置を変えて結果を比べてみましょう。</div>
+    <div class="legend">
+      <span class="lg"><i style="background:#16a34a"></i>50%未満 余裕あり</span>
+      <span class="lg"><i style="background:#eab308"></i>50〜80% 注意</span>
+      <span class="lg"><i style="background:#f97316"></i>80〜100% 高負荷</span>
+      <span class="lg"><i style="background:#dc2626"></i>100%以上 強度超過・破断</span>
+      <span class="lg"><b class="anchor-dot"></b>支点（地面に固定）</span>
     </div>
-    <div class="modalnote">※このアプリは学習用の簡易モデルです。現実の橋の設計・安全確認には使用できません。</div>
-  </aside>
 
-  <section class="workspace">
-    <div class="workhead"><div class="worktitle">橋の設計・シミュレーション画面</div><div class="status" id="status">設計モード</div></div>
-    <div class="canvaswrap"><canvas id="bridgeCanvas" aria-label="橋の設計キャンバス"></canvas></div>
-    <div class="canvaslegend">
-      <span class="legenditem"><i class="swatch" style="background:#16a34a"></i>余裕あり</span>
-      <span class="legenditem"><i class="swatch" style="background:#eab308"></i>注意</span>
-      <span class="legenditem"><i class="swatch" style="background:#f97316"></i>高負荷</span>
-      <span class="legenditem"><i class="swatch" style="background:#dc2626"></i>強度超過</span>
-      <span class="legenditem">変形は見やすいよう拡大表示</span>
-    </div>
-    <div class="metrics">
-      <div class="metric"><div class="name">部材の最大負荷率</div><div class="val" id="maxStress">— <span class="unit">%</span></div></div>
-      <div class="metric"><div class="name">最大の変形量（計算値）</div><div class="val" id="maxDeflection">— <span class="unit">mm</span></div></div>
-      <div class="metric"><div class="name">車の位置</div><div class="val" id="vehiclePosition">待機中</div></div>
-    </div>
-    <div class="result" id="result">「試験スタート」を押すと、車が橋を渡りながら橋の状態を調べます。</div>
+    <div class="result" id="result" aria-live="polite"></div>
+    <div class="events" id="events"></div>
   </section>
+
+  <aside class="panel">
+    <section class="card">
+      <h2>試験の条件</h2>
+      <div class="field">
+        <label for="vehicleSelect">走らせる車</label>
+        <select id="vehicleSelect"></select>
+      </div>
+      <div class="field">
+        <div class="labelrow"><label for="weight">車の重さ</label><output id="weightOut">1 t</output></div>
+        <input id="weight" type="range" min="1" max="30" step="0.5" value="1">
+      </div>
+      <div class="field">
+        <div class="labelrow"><label for="rain">雨（橋面にたまる水の重さ・模擬）</label><output id="rainOut">0 kN/m</output></div>
+        <input id="rain" type="range" min="0" max="4" step="0.2" value="0">
+      </div>
+      <div class="field">
+        <div class="labelrow"><label for="wind">横風の力（模擬）</label><output id="windOut">0 kN</output></div>
+        <input id="wind" type="range" min="0" max="30" step="1" value="0">
+        <div class="seg small" role="group" aria-label="風の向き">
+          <button class="windDir active" data-dir="right">右向き →</button>
+          <button class="windDir" data-dir="left">← 左向き</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="labelrow"><label for="speed">走行スピード（見た目）</label><output id="speedOut">ふつう</output></div>
+        <input id="speed" type="range" min="1" max="4" step="1" value="2">
+      </div>
+      <label class="check block"><input type="checkbox" id="bucklingToggle" checked> 座屈を考える（長い部材は押されると折れやすい）</label>
+    </section>
+
+    <section class="card">
+      <h2>表示</h2>
+      <div class="field">
+        <div class="labelrow"><label for="scaleSelect">変形の表示倍率</label></div>
+        <select id="scaleSelect">
+          <option value="1">実際の大きさ（×1）</option>
+          <option value="10">×10</option>
+          <option value="50" selected>×50</option>
+          <option value="200">×200</option>
+        </select>
+        <p class="note">たわみはとても小さいため、拡大して表示しています。数値（mm）は拡大前の計算値です。</p>
+      </div>
+      <label class="check block"><input type="checkbox" id="ratioToggle"> 部材ごとの負荷率（%）を表示</label>
+      <button id="inspectBtn" class="wide">🔍 限界の重さを調べる</button>
+      <div class="inspect" id="inspectOut"></div>
+    </section>
+
+    <section class="card" id="selCard">
+      <h2>選択中の部材・節点</h2>
+      <div id="selection" class="selection"><p class="muted">「↖ 選択・移動」で部材や節点をクリックすると、ここに詳しい情報が出ます。</p></div>
+    </section>
+
+    <section class="card">
+      <h2>試験の記録（くらべてみよう）</h2>
+      <div class="tablewrap" role="region" aria-label="試験の記録" tabindex="0"><table class="history" id="history">
+        <thead><tr><th>#</th><th>橋</th><th>車</th><th>最大負荷率</th><th>重量</th><th>コスト</th><th>結果</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <button id="clearHistory" class="wide subtle">記録を消す</button>
+    </section>
+
+    <section class="card">
+      <h2>使い方とヒント</h2>
+      <ol class="howto">
+        <li><b>✏️ 描く</b>：節点（点）からドラッグして部材（線）を引きます。クリックだけなら節点を置き、続けてクリックすると線でつながります。</li>
+        <li><b>赤い丸</b>は崖に固定された支点です。左右の支点をつなぐように作りましょう。</li>
+        <li>車が通る部分は <b>「道路面として描く」</b> をオンにして描きます。</li>
+        <li><b>▶ 試験スタート</b> で車を走らせ、どこに力が集中するか観察します。</li>
+      </ol>
+      <ul class="tips">
+        <li>三角形を組み合わせると、形が崩れにくくなります。</li>
+        <li>押される（圧縮）部材は、長いほど座屈しやすくなります。途中に節点を入れて短くしてみよう。</li>
+        <li>強い材料は高い・重いことが多い。どこにどの材料を使うかが工夫のしどころです。</li>
+      </ul>
+    </section>
+    <p class="disclaimer">※このアプリは授業用の簡易モデルです。部材の引張・圧縮・座屈のみを扱い、接合部の破壊・疲労・材料のばらつき・実際の風雨の複雑な作用などは再現していません。計算結果は現実の橋の安全性を保証するものではなく、実際の設計や安全確認には使用できません。</p>
+  </aside>
 </main>
-<div class="below">このモデルでは、部材を引張材・圧縮材として扱う平面トラスの簡易計算を行います。接合部の破壊、座屈、疲労、材料のばらつき、実際の風雨の複雑な作用などは再現していません。</div>
 
-<script>
-(() => {
-  const canvas = document.getElementById('bridgeCanvas');
-  const ctx = canvas.getContext('2d');
-  const $ = id => document.getElementById(id);
-  const materials = {
-    wood: {name:'木材', color:'#b77936', E:10000000, allowable:18000, area:0.012},
-    steel:{name:'鉄骨', color:'#64748b', E:200000000, allowable:160000, area:0.008}
-  };
-  let nodes = [], members = [], selectedNode = null, selectedMember = null;
-  let mode = 'select', running = false, vehicleX = 0.4, lastFrame = 0, simElapsed = 0;
-  let W=800,H=560,dpr=1,view={scale:1,ox:0,oy:0};
-  let latest = null, rainParticles=[];
-
-  function defaultBridge(){
-    nodes = [
-      {x:0,y:0,support:true,label:'A'}, {x:5,y:0,label:'B'}, {x:10,y:0,label:'C'}, {x:15,y:0,label:'D'}, {x:20,y:0,support:true,label:'E'},
-      {x:2.5,y:4,label:'F'}, {x:7.5,y:4,label:'G'}, {x:12.5,y:4,label:'H'}, {x:17.5,y:4,label:'I'}
-    ];
-    members=[];
-    const add=(a,b,mat='wood')=>members.push({a,b,mat});
-    for(let i=0;i<4;i++) add(i,i+1);
-    for(let i=5;i<8;i++) add(i,i+1);
-    for(let i=0;i<4;i++){ add(i,i+5); add(i+1,i+5); }
-    selectedNode=null; selectedMember=null; latest=null; vehicleX=.4;
-    updateMetrics(null); draw();
-  }
-  defaultBridge();
-
-  function resize(){
-    const r=canvas.getBoundingClientRect(); dpr=Math.min(window.devicePixelRatio||1,2);
-    canvas.width=Math.round(r.width*dpr); canvas.height=Math.round(r.height*dpr);
-    W=r.width; H=r.height; ctx.setTransform(dpr,0,0,dpr,0,0);
-    const s=Math.min((W-100)/22,(H-100)/9);
-    view.scale=s; view.ox=(W-20*s)/2; view.oy=H-65;
-    draw();
-  }
-  window.addEventListener('resize',resize);
-  const sx=x=>view.ox+x*view.scale;
-  const sy=y=>view.oy-y*view.scale;
-  const world=(px,py)=>({x:(px-view.ox)/view.scale,y:(view.oy-py)/view.scale});
-  function line(x1,y1,x2,y2,color,width=1,dash=[]){ctx.beginPath();ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
-
-  function draw(){
-    if(!ctx || !W) return;
-    ctx.clearRect(0,0,W,H);
-    ctx.fillStyle='#fbfdff';ctx.fillRect(0,0,W,H);
-    // grid
-    for(let x=0;x<=20;x++){
-      const xx=sx(x); line(xx,22,xx,H-34,x%5===0?'#e0e8f1':'#f0f4f8',x%5===0?1:0.6);
-      if(x%5===0){ctx.fillStyle='#8795a8';ctx.font='10px sans-serif';ctx.textAlign='center';ctx.fillText(x+' m',xx,H-16)}
-    }
-    for(let y=0;y<=7;y++){
-      const yy=sy(y);line(45,yy,W-25,yy,y===0?'#c4d0de':'#edf2f7',y===0?1.4:.7);
-    }
-    // ground and supports
-    const left=nodes.findIndex(n=>n.support&&n.x===0), right=nodes.findIndex(n=>n.support&&n.x===20);
-    [0,20].forEach(x=>{
-      const xx=sx(x), yy=sy(0);ctx.fillStyle='#64748b';ctx.beginPath();ctx.moveTo(xx,yy+4);ctx.lineTo(xx-13,yy+23);ctx.lineTo(xx+13,yy+23);ctx.closePath();ctx.fill();
-      line(xx-18,yy+24,xx+18,yy+24,'#94a3b8',1.3);
-    });
-    // rain/wind marks
-    const rain=Number($('rainLoad').value);
-    if(rain>0){ctx.strokeStyle='rgba(59,130,246,.38)';ctx.lineWidth=1.2;for(let i=0;i<45;i++){let x=((i*67+simElapsed*90)%(W-30))+15;let y=(i*43+simElapsed*160)%(H-40);line(x,y,x-4,y+10,'rgba(59,130,246,.36)',1)}}
-    const wind=Number($('windLoad').value);
-    if(wind>0){for(let i=0;i<3;i++){let y=sy(5.8-i*.7);line(35,y,70,y,'#94a3b8',1.4);ctx.beginPath();ctx.moveTo(70,y);ctx.lineTo(63,y-4);ctx.lineTo(63,y+4);ctx.closePath();ctx.fillStyle='#94a3b8';ctx.fill()}}
-
-    let displayNodes=nodes.map(n=>({x:n.x,y:n.y}));
-    if(latest&&latest.u&&latest.stable){displayNodes=nodes.map((n,i)=>({x:n.x+latest.u[2*i]*28,y:n.y+latest.u[2*i+1]*28}));}
-    // member drawing
-    members.forEach((m,idx)=>{
-      const a=displayNodes[m.a],b=displayNodes[m.b]; if(!a||!b)return;
-      let color=materials[m.mat].color, width=4;
-      let ratio=latest?.ratios?.[idx] ?? 0;
-      if(latest){color=ratio>=1?'#dc2626':ratio>=.8?'#f97316':ratio>=.5?'#eab308':'#16a34a';width=4.5}
-      if(selectedMember===idx){color='#2563eb';width=6}
-      line(sx(a.x),sy(a.y),sx(b.x),sy(b.y),color,width);
-      if(latest&&ratio>=.8){const mx=sx((a.x+b.x)/2),my=sy((a.y+b.y)/2);ctx.fillStyle='#fff';ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(mx,my,8,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle=color;ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('!',mx,my+.5)}
-    });
-    // nodes
-    nodes.forEach((n,i)=>{
-      const p=displayNodes[i],x=sx(p.x),y=sy(p.y);
-      ctx.beginPath();ctx.arc(x,y,selectedNode===i?8:5.5,0,Math.PI*2);ctx.fillStyle=selectedNode===i?'#2563eb':(n.support?'#172b4d':'#fff');ctx.fill();ctx.lineWidth=selectedNode===i?2:1.6;ctx.strokeStyle=n.support?'#172b4d':'#2563eb';ctx.stroke();
-    });
-    // vehicle on deck
-    if(running || simElapsed>0){
-      const vx=sx(vehicleX), vy=sy(.22);
-      ctx.fillStyle='#f59e0b';ctx.strokeStyle='#92400e';ctx.lineWidth=1.3;ctx.beginPath();ctx.roundRect(vx-20,vy-19,40,15,4);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#fde68a';ctx.fillRect(vx-10,vy-16,10,7);ctx.fillRect(vx+2,vy-16,9,7);
-      [-11,12].forEach(dx=>{ctx.beginPath();ctx.arc(vx+dx,vy-2,4.5,0,Math.PI*2);ctx.fillStyle='#334155';ctx.fill()});
-      ctx.fillStyle='#92400e';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.fillText('車',vx,vy-27);
-    }
-    // mode hints and labels
-    ctx.fillStyle='#64748b';ctx.font='11px sans-serif';ctx.textAlign='left';ctx.fillText('左：ピン支持',sx(0)-5,sy(0)+42);ctx.textAlign='right';ctx.fillText('右：ローラー支持',sx(20)+8,sy(0)+42);
-    if(mode==='member'&&selectedNode!==null){const p=nodes[selectedNode];ctx.fillStyle='#2563eb';ctx.font='12px sans-serif';ctx.textAlign='left';ctx.fillText('接続先の節点をクリック',sx(p.x)+14,sy(p.y)-15)}
-  }
-
-  function solveLinear(A,b){
-    const n=b.length; A=A.map((r,i)=>r.slice().concat([b[i]]));
-    for(let k=0;k<n;k++){
-      let max=k;for(let i=k+1;i<n;i++)if(Math.abs(A[i][k])>Math.abs(A[max][k]))max=i;
-      if(Math.abs(A[max][k])<1e-9)return null;
-      [A[k],A[max]]=[A[max],A[k]];
-      const pivot=A[k][k];for(let j=k;j<=n;j++)A[k][j]/=pivot;
-      for(let i=0;i<n;i++){if(i===k)continue;const f=A[i][k];if(Math.abs(f)<1e-14)continue;for(let j=k;j<=n;j++)A[i][j]-=f*A[k][j]}
-    }
-    return A.map(r=>r[n]);
-  }
-
-  function analyze(xVehicle){
-    const n=nodes.length, nd=2*n;
-    if(n<3||members.length<2)return {stable:false,reason:'節点や部材が足りません。'};
-    const K=Array.from({length:nd},()=>Array(nd).fill(0));
-    const memberData=[];
-    for(let idx=0;idx<members.length;idx++){
-      const m=members[idx],a=nodes[m.a],b=nodes[m.b];if(!a||!b)continue;
-      const dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);if(L<.01)continue;
-      const mat=materials[m.mat],k=mat.E*mat.area/L,c=dx/L,s=dy/L;
-      const q=[[c*c,c*s,-c*c,-c*s],[c*s,s*s,-c*s,-s*s],[-c*c,-c*s,c*c,c*s],[-c*s,-s*s,c*s,s*s]];
-      const dofs=[2*m.a,2*m.a+1,2*m.b,2*m.b+1];
-      for(let r=0;r<4;r++)for(let col=0;col<4;col++)K[dofs[r]][dofs[col]]+=k*q[r][col];
-      memberData.push({idx,m,L,c,s,mat});
-    }
-    const F=Array(nd).fill(0);
-    // Vehicle load transferred to the two deck nodes surrounding its position.
-    const deck=nodes.map((p,i)=>({p,i})).filter(o=>Math.abs(o.p.y)<.15).sort((a,b)=>a.p.x-b.p.x);
-    if(deck.length<2)return {stable:false,reason:'橋面となる y=0 付近の節点が2つ以上必要です。'};
-    let left=deck[0],right=deck[deck.length-1];
-    for(let i=0;i<deck.length-1;i++){if(xVehicle>=deck[i].p.x&&xVehicle<=deck[i+1].p.x){left=deck[i];right=deck[i+1];break}}
-    const span=right.p.x-left.p.x||1, t=Math.max(0,Math.min(1,(xVehicle-left.p.x)/span));
-    const carKN=Number($('vehicleLoad').value)*9.81;
-    F[2*left.i+1]-=carKN*(1-t);F[2*right.i+1]-=carKN*t;
-    const rain=Number($('rainLoad').value); // kN/m over the bridge deck
-    deck.forEach(o=>{F[2*o.i+1]-=rain*2.5});
-    const wind=Number($('windLoad').value), upper=nodes.map((p,i)=>({p,i})).filter(o=>o.p.y>.5);
-    if(upper.length){upper.forEach(o=>F[2*o.i]+=wind/upper.length)}
-    // Pin at left (x/y fixed), roller at right (y fixed)
-    const fixed=new Set();
-    nodes.forEach((p,i)=>{if(p.support&&Math.abs(p.x)<.01&&Math.abs(p.y)<.01){fixed.add(2*i);fixed.add(2*i+1)}if(p.support&&Math.abs(p.x-20)<.01&&Math.abs(p.y)<.01)fixed.add(2*i+1)});
-    // Also retain fixed support constraints when node indexes have changed.
-    const free=Array.from({length:nd},(_,i)=>i).filter(i=>!fixed.has(i));
-    const Kr=free.map(i=>free.map(j=>K[i][j])),Fr=free.map(i=>F[i]);
-    const ur=solveLinear(Kr,Fr);if(!ur)return {stable:false,reason:'構造が不安定です。部材を追加して三角形を作るか、節点同士をつないでください。'};
-    const u=Array(nd).fill(0);free.forEach((d,i)=>u[d]=ur[i]);
-    const forces=Array(members.length).fill(0),ratios=Array(members.length).fill(0);
-    let maxRatio=0;
-    memberData.forEach(({idx,m,L,c,s,mat})=>{
-      const ext=(u[2*m.b]-u[2*m.a])*c+(u[2*m.b+1]-u[2*m.a+1])*s;
-      const force=mat.E*mat.area/L*ext;
-      const ratio=Math.abs(force)/(mat.allowable*mat.area);
-      forces[idx]=force;ratios[idx]=ratio;maxRatio=Math.max(maxRatio,ratio);
-    });
-    let maxDisp=0;for(let i=0;i<n;i++)maxDisp=Math.max(maxDisp,Math.hypot(u[2*i],u[2*i+1]));
-    return {stable:true,u,forces,ratios,maxRatio,maxDisp,carKN};
-  }
-
-  function updateMetrics(result){
-    if(!result){$('maxStress').innerHTML='— <span class="unit">%</span>';$('maxDeflection').innerHTML='— <span class="unit">mm</span>';$('vehiclePosition').textContent='待機中';$('result').className='result';$('result').textContent='「試験スタート」を押すと、車が橋を渡りながら橋の状態を調べます。';return}
-    if(!result.stable){$('maxStress').innerHTML='— <span class="unit">%</span>';$('maxDeflection').innerHTML='— <span class="unit">mm</span>';$('vehiclePosition').textContent=Math.round(vehicleX*10)/10+' m';$('result').className='result warn';$('result').textContent='計算できません：'+result.reason;return}
-    const pct=result.maxRatio*100,mm=result.maxDisp*1000;
-    $('maxStress').innerHTML=pct.toFixed(1)+' <span class="unit">%</span>';
-    $('maxDeflection').innerHTML=mm.toFixed(2)+' <span class="unit">mm</span>';
-    $('vehiclePosition').textContent=vehicleX.toFixed(1)+' m';
-    $('result').className='result '+(pct>=100?'bad':pct>=80?'warn':'good');
-    if(pct>=100)$('result').textContent='強度の目安を超える部材があります。赤い部材の位置を確認し、補強や配置変更を試してみましょう。';
-    else if(pct>=80)$('result').textContent='一部の部材に大きな負荷がかかっています。もう少し余裕を持たせられるか、部材の配置や材質を工夫してみましょう。';
-    else $('result').textContent='この条件では、部材の負荷は設定した強度の目安以内です。車の重さや雨・風を強くして、どこまで耐えられるか試してみましょう。';
-  }
-
-  function hitTest(px,py){
-    let bestNode=-1,bd=16;
-    nodes.forEach((n,i)=>{const p=latest?.u&&latest.stable?{x:n.x+latest.u[2*i]*28,y:n.y+latest.u[2*i+1]*28}:n;const d=Math.hypot(sx(p.x)-px,sy(p.y)-py);if(d<bd){bd=d;bestNode=i}});
-    if(bestNode>=0)return {type:'node',index:bestNode};
-    let best=-1,dist=10;
-    members.forEach((m,i)=>{const a=nodes[m.a],b=nodes[m.b],x1=sx(a.x),y1=sy(a.y),x2=sx(b.x),y2=sy(b.y);const dx=x2-x1,dy=y2-y1;const t=Math.max(0,Math.min(1,((px-x1)*dx+(py-y1)*dy)/(dx*dx+dy*dy||1)));const d=Math.hypot(px-(x1+t*dx),py-(y1+t*dy));if(d<dist){dist=d;best=i}});
-    if(best>=0)return {type:'member',index:best};
-    return null;
-  }
-
-  canvas.addEventListener('click',e=>{
-    if(running)return;
-    const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
-    const hit=hitTest(px,py);
-    if(mode==='select'){
-      if(hit?.type==='node'){selectedNode=hit.index;selectedMember=null}
-      else if(hit?.type==='member'){selectedMember=hit.index;selectedNode=null;$('material').value=members[hit.index].mat}
-      else {selectedNode=null;selectedMember=null}
-    }else if(mode==='node'){
-      const p=world(px,py);if(p.x<0||p.x>20||p.y<0||p.y>7.2)return;
-      if(!hit){nodes.push({x:Math.round(p.x*2)/2,y:Math.round(p.y*2)/2});selectedNode=nodes.length-1;selectedMember=null}
-    }else if(mode==='member'){
-      if(hit?.type==='node'){
-        if(selectedNode===null){selectedNode=hit.index;selectedMember=null}
-        else if(selectedNode!==hit.index){const a=Math.min(selectedNode,hit.index),b=Math.max(selectedNode,hit.index);if(!members.some(m=>(m.a===a&&m.b===b)||(m.a===b&&m.b===a)))members.push({a,b,mat:$('material').value});selectedNode=null;selectedMember=null}
-      }else selectedNode=null;
-    }else if(mode==='delete'){
-      if(hit?.type==='node'){
-        const n=nodes[hit.index];if(n.support){$('result').className='result warn';$('result').textContent='橋の両端の支点は削除できません。';return}
-        members=members.filter(m=>m.a!==hit.index&&m.b!==hit.index).map(m=>({a:m.a>hit.index?m.a-1:m.a,b:m.b>hit.index?m.b-1:m.b,mat:m.mat}));nodes.splice(hit.index,1);selectedNode=null;selectedMember=null;
-      }else if(hit?.type==='member'){members.splice(hit.index,1);selectedMember=null;selectedNode=null}
-    }
-    latest=null;updateMetrics(null);draw();
-  });
-
-  function setMode(m){mode=m;selectedNode=null;selectedMember=null;document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));
-    const hints={select:'節点や部材をクリックして選択します。部材を選ぶと材質を変更できます。',node:'キャンバス上をクリックすると節点を追加できます。追加した節点を部材でつないでください。',member:'接続したい節点を順番に2つクリックします。部材の材質は左側で選べます。',delete:'削除したい節点または部材をクリックします。橋の両端の支点は削除できません。'};$('modeHint').textContent=hints[m];draw();
-  }
-  document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
-  $('material').addEventListener('change',()=>{if(selectedMember!==null){members[selectedMember].mat=$('material').value;latest=null;updateMetrics(null);draw()}});
-  $('resetDesign').addEventListener('click',()=>{stopSim();defaultBridge();setMode('select');$('result').className='result';$('result').textContent='標準の橋に戻しました。部材を追加・変更して試してみましょう。'});
-  $('allWood').addEventListener('click',()=>{members.forEach(m=>m.mat='wood');$('material').value='wood';selectedMember=null;latest=null;updateMetrics(null);draw();$('result').textContent='すべての部材を木材に戻しました。材質による強度の違いを試してみましょう。'});
-
-  ['vehicleLoad','rainLoad','windLoad'].forEach(id=>$(id).addEventListener('input',()=>{
-    $(id+'Out').textContent=id==='vehicleLoad'?$(id).value+' t':id==='rainLoad'?Number($(id).value).toFixed(1)+' kN/m':$(id).value+' kN';
-    latest=analyze(running?vehicleX:10);updateMetrics(latest);draw();
-  }));
-
-  function startSim(){
-    if(running){stopSim();return}
-    running=true;vehicleX=.4;simElapsed=0;lastFrame=0;$('startBtn').textContent='Ⅱ 一時停止';$('status').textContent='シミュレーション中';$('status').classList.add('running');
-    latest=analyze(vehicleX);updateMetrics(latest);draw();requestAnimationFrame(tick);
-  }
-  function stopSim(){running=false;$('startBtn').textContent='▶ 試験スタート';$('status').textContent='設計モード';$('status').classList.remove('running')}
-  function tick(t){if(!running)return;if(!lastFrame)lastFrame=t;const dt=Math.min((t-lastFrame)/1000,.05);lastFrame=t;simElapsed+=dt;vehicleX+=dt*3.2;
-    if(vehicleX>19.6){vehicleX=19.6;latest=analyze(vehicleX);updateMetrics(latest);draw();stopSim();$('status').textContent='試験完了';return}
-    latest=analyze(vehicleX);updateMetrics(latest);draw();requestAnimationFrame(tick);
-  }
-  $('startBtn').addEventListener('click',startSim);
-  $('resetSim').addEventListener('click',()=>{stopSim();vehicleX=.4;simElapsed=0;latest=analyze(10);updateMetrics(latest);draw()});
-
-  // Select a member and change its material via the material selector.
-  canvas.addEventListener('mousemove',e=>{
-    if(mode!=='select'&&mode!=='delete')return;
-    const r=canvas.getBoundingClientRect(),hit=hitTest(e.clientX-r.left,e.clientY-r.top);
-    canvas.style.cursor=hit?'pointer':'crosshair';
-  });
-  if(window.ResizeObserver){new ResizeObserver(resize).observe(canvas.parentElement)}
-  resize();
-  latest=analyze(10);updateMetrics(latest);draw();
-})();
-</script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
