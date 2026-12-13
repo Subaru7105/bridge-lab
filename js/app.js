@@ -263,7 +263,10 @@ function onPointerMove(e) {
     }
     return;
   }
-  if (Math.hypot(px - dr.px, py - dr.py) > 6) dr.moved = true;
+  if (Math.hypot(px - dr.px, py - dr.py) > 6) {
+    if (!dr.moved && (dr.kind === 'free' || dr.kind === 'line') && state.selection) { state.selection = null; updateSelectionPanel(); }
+    dr.moved = true;
+  }
   if (dr.kind === 'free' && dr.moved) {
     const w = renderer.toWorld(px, py);
     const lp = dr.path[dr.path.length - 1];
@@ -336,8 +339,12 @@ function onPointerUp(e) {
     }
   } else if (dr.kind === 'move' && dr.began) {
     designChanged();
-  } else if (dr.kind === 'erase' && dr.changed) {
-    designChanged();
+  } else if (dr.kind === 'erase') {
+    if (dr.changed) designChanged();
+    else if (!dr.touched) {
+      // 何もない所をなぞった＝描こうとした可能性が高い
+      toast('いまは「⌫ 消去」モードです。線を描くには手描きにもどってください。', { label: '✏️ 手描きにもどる', fn: () => setTool('free') });
+    }
   }
   updateHint();
   requestDraw();
@@ -368,6 +375,7 @@ function connect(aId, aPt, bId, bPt) {
 
 function eraseAt(hit) {
   if (!hit) return;
+  if (state.drag) state.drag.touched = true;
   const d = state.design;
   if (hit.type === 'node') {
     const n = getNode(d, hit.id);
@@ -452,6 +460,9 @@ function updateStats() {
 }
 
 function updateButtons() {
+  const erasing = state.tool === 'erase' && !sim.active;
+  $('eraseBar').hidden = !erasing;
+  $('canvaswrap').classList.toggle('erasing', erasing);
   const b = $('startBtn');
   b.classList.toggle('pause', sim.phase === 'running');
   b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度走らせる' : '▶ テスト走行';
@@ -592,7 +603,8 @@ function updateSelectionPanel() {
       ${res}</dl>
       <div class="row"><select id="selMat" ${sim.active ? 'disabled' : ''}>${MATERIAL_KEYS.map(k => `<option value="${k}" ${k === m.mat ? 'selected' : ''}>${MATERIALS[k].name}</option>`).join('')}</select>
       <label class="check"><input type="checkbox" id="selRoad" ${m.road ? 'checked' : ''} ${sim.active ? 'disabled' : ''}> 道路面</label></div>
-      <div class="row"><button id="selAll" ${sim.active ? 'disabled' : ''}>全部材をこの材料に</button><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>この部材を消す</button></div>`;
+      <div class="row"><button id="selAll" ${sim.active ? 'disabled' : ''}>全部材をこの材料に</button></div>`;
+    el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この部材を消す</button></div>`);
     $('selMat').onchange = e => { beginChange(); m.mat = e.target.value; state.mat = m.mat; designChanged(); };
     $('selRoad').onchange = e => { beginChange(); m.road = e.target.checked; designChanged(); };
     $('selAll').onclick = () => { beginChange(); d.members.forEach(x => { x.mat = m.mat; }); designChanged(); toast(`すべての部材を${MATERIALS[m.mat].name}にしました。`); };
@@ -612,7 +624,8 @@ function updateSelectionPanel() {
           <option value="pin" ${n.support === 'pin' ? 'selected' : ''}>ピン支持（縦・横とも固定）</option>
           <option value="roller" ${n.support === 'roller' ? 'selected' : ''}>ローラー支持（縦だけ固定・横に動ける）</option>
           <option value="" ${!n.support ? 'selected' : ''}>固定しない</option></select></div>`
-        : `<p class="muted">ドラッグで位置を動かせます。</p><div class="row"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>この節点を消す</button></div>`}`;
+        : `<p class="muted">「↖ 選択・移動」でドラッグすると位置を動かせます。</p>`}`;
+    if (!n.anchor) el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この節点を消す（つながる部材も消えます）</button></div>`);
     if (n.anchor) $('selSupport').onchange = e => { beginChange(); n.support = e.target.value || null; designChanged(); };
     else $('selDel').onclick = deleteSelection;
   }
@@ -622,8 +635,8 @@ function updateHint() {
   const h = $('canvasHint');
   if (sim.hasResult) { h.textContent = ''; return; }
   const t = {
-    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！',
-    line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。',
+    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！　まちがえた線はタップすると消せます。',
+    line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。線をタップすると消したり材料を変えたりできます。',
     select: '節点をドラッグして形を変えられます。部材をクリックすると材料を変えたり、力の大きさを見たりできます。',
     erase: 'クリック（またはなぞる）と部材や節点を消せます。',
   };
@@ -689,7 +702,7 @@ function drawScene(dt) {
   let car = null;
   if (resultMode && sim.carX !== null) car = { pose: sim.carPose(pos), vehicle: state.vehicle, weightT: state.weightT };
   renderer.draw({
-    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios,
+    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios, eraseMode: state.tool === 'erase' && !resultMode,
     broken: resultMode ? sim.broken : null,
     selection: state.selection, hover: state.hover, pending: state.pending, preview: state.preview,
     car, cond: state.cond, dt, animateWeather: true,
@@ -700,11 +713,27 @@ function drawScene(dt) {
   });
 }
 
-function toast(msg) {
+/**
+ * 画面上部に短いお知らせを出す。action（{label, fn}）を渡すとボタン付きになり、少し長く表示する。
+ */
+function toast(msg, action) {
   const t = $('toast');
-  t.textContent = msg; t.classList.add('show');
+  t.textContent = msg;
+  t.classList.toggle('actionable', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.classList.remove('show'); action.fn(); };
+    t.append(' ', b);
+  }
+  t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+  toast.timer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
+}
+
+function setTool(tool) {
+  state.tool = tool; state.pending = null; state.hover = null;
+  updateButtons(); updateHint(); requestDraw();
 }
 
 // ---------------- イベント登録 ----------------
@@ -717,7 +746,7 @@ function bind() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => {
-    state.tool = b.dataset.tool; state.pending = null; state.hover = null; updateButtons(); updateHint(); requestDraw();
+    setTool(b.dataset.tool);
   }));
   $('matbar').addEventListener('click', e => {
     const b = e.target.closest('.matbtn'); if (!b) return;
@@ -798,6 +827,7 @@ function bind() {
     if (state.inspect.ok && state.inspect.memberId) state.selection = { type: 'member', id: state.inspect.memberId };
     updateSelectionPanel(); renderInspect(); requestDraw();
   });
+  $('eraseExit').addEventListener('click', () => setTool('free'));
   $('selClose').addEventListener('click', () => { state.selection = null; updateSelectionPanel(); requestDraw(); });
   $('clearHistory').addEventListener('click', () => { state.history = []; save(); renderHistory(); });
   $('startBtn').addEventListener('click', startOrPause);
@@ -810,7 +840,7 @@ function bind() {
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
     else if (k === 'escape') { state.pending = null; state.selection = null; state.drag = null; state.preview = null; updateSelectionPanel(); updateHint(); requestDraw(); }
     else if (k === 'delete' || k === 'backspace') { if (state.selection) { e.preventDefault(); deleteSelection(); } }
-    else if (k === 'f' || k === 'l' || k === 's' || k === 'e') { state.tool = { f: 'free', l: 'line', s: 'select', e: 'erase' }[k]; state.pending = null; updateButtons(); updateHint(); requestDraw(); }
+    else if (k === 'f' || k === 'l' || k === 's' || k === 'e') setTool({ f: 'free', l: 'line', s: 'select', e: 'erase' }[k]);
     else if (k === ' ') { e.preventDefault(); startOrPause(); }
   });
 

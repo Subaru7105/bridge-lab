@@ -57,6 +57,10 @@
   <div class="canvaswrap" id="canvaswrap">
     <canvas id="bridgeCanvas" aria-label="橋の設計キャンバス"></canvas>
     <span class="status" id="status">設計モード</span>
+    <div class="erasebar" id="eraseBar" hidden>
+      <span>⌫ <b>消去モード中</b><span class="long">：消したい線や点をタップ（なぞると続けて消せます）</span></span>
+      <button id="eraseExit">✏️ 手描きにもどる</button>
+    </div>
     <div class="selpop" id="selCard" hidden>
       <div class="selpop-head"><b>選択中</b><button id="selClose" class="iconbtn" aria-label="選択をやめる">✕</button></div>
       <div id="selection" class="selection"></div>

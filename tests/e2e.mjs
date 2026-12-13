@@ -76,9 +76,11 @@ async function toScreen(page, span = 20) {
   return (x, y) => ({ x: box.x + ox + x * s, y: box.y + oy - y * s });
 }
 async function axeCheck(page) {
+  // お知らせが消えていく途中（半透明）だと誤判定になるので、フェードが終わるまで待つ
+  await page.waitForTimeout(400);
   await page.addScriptTag({ content: AXE });
   const r = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations
-    .map(v => `${v.id}（${v.impact}）: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' / ')}`));
+    .map(v => `${v.id}（${v.impact}）: ${v.nodes.slice(0, 3).map(n => n.target.join(' ') + ' ' + (n.any[0]?.message || '')).join(' / ')}`));
   return r;
 }
 
@@ -197,6 +199,36 @@ console.log('■ PC（1440×900・マウス）');
   await test('「標準の橋」に戻せる', async () => {
     await page.selectOption('#presetSelect', 'warren');
     assert(+(await text(page, '#statCount')) === 19, '部材数が19本ではない');
+  });
+  await test('消去モード中は帯が出て、帯のボタンで手描きにもどる', async () => {
+    await page.click('[data-tool=erase]');
+    assert(await page.locator('#eraseBar').isVisible(), '消去モードの帯が出ない');
+    assert(await page.locator('#canvaswrap.erasing').count() === 1, '枠が赤くならない');
+    await page.click('#eraseExit');
+    assert(await page.locator('.tool.active').getAttribute('data-tool') === 'free', '手描きにもどらない');
+    assert(!(await page.locator('#eraseBar').isVisible()), '帯が消えない');
+  });
+  await test('消去モードで何もない所をなぞると「手描きにもどる」ボタンが出る', async () => {
+    await page.click('[data-tool=erase]');
+    const P = await toScreen(page);
+    const before = await text(page, '#statCount');
+    await page.mouse.move(P(4, 7).x, P(4, 7).y); await page.mouse.down();
+    await page.mouse.move(P(12, 7.5).x, P(12, 7.5).y, { steps: 8 }); await page.mouse.up();
+    assert(await text(page, '#statCount') === before, '何か消えてしまった');
+    const t = page.locator('#toast');
+    assert((await t.innerText()).includes('消去」モード'), 'お知らせが出ない: ' + await t.innerText());
+    await t.locator('button').click();
+    assert(await page.locator('.tool.active').getAttribute('data-tool') === 'free', '手描きにもどらない');
+  });
+  await test('手描きのまま線をタップすると「消す」ボタンが出て、消せる', async () => {
+    const P = await toScreen(page);
+    const n0 = +(await text(page, '#statCount'));
+    await page.mouse.click(P(8, 4).x, P(8, 4).y); // 上弦材の中央
+    assert(await page.locator('#selCard').isVisible(), '選択のポップアップが出ない');
+    await page.click('#selDel');
+    assert(+(await text(page, '#statCount')) === n0 - 1, '消えない');
+    assert(!(await page.locator('#selCard').isVisible()), 'ポップアップが閉じない');
+    await page.click('#undoBtn');
   });
   await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
     const v = await axeCheck(page);

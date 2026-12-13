@@ -177,7 +177,7 @@ export class Renderer {
       const sel = s.selection?.type === 'member' && s.selection.id === m.id;
       const hov = s.hover?.type === 'member' && s.hover.id === m.id;
       if (sel || hov) {
-        ctx.strokeStyle = sel ? 'rgba(37,99,235,.45)' : 'rgba(37,99,235,.22)';
+        ctx.strokeStyle = s.eraseMode && hov ? 'rgba(220,38,38,.5)' : sel ? 'rgba(37,99,235,.45)' : 'rgba(37,99,235,.22)';
         ctx.lineWidth = w + 8; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
@@ -239,7 +239,7 @@ export class Renderer {
       }
       if (sel || hov || pend) {
         ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2);
-        ctx.strokeStyle = pend ? '#2563eb' : sel ? 'rgba(37,99,235,.8)' : 'rgba(37,99,235,.4)';
+        ctx.strokeStyle = s.eraseMode && hov && !n.anchor ? 'rgba(220,38,38,.8)' : pend ? '#2563eb' : sel ? 'rgba(37,99,235,.8)' : 'rgba(37,99,235,.4)';
         ctx.lineWidth = 2.5; ctx.stroke();
       }
       if (s.unstableNode === n.id) {
