@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
-import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode } from '../js/model.js';
+import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition } from '../js/model.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf } from '../js/sim.js';
 import {
   evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate,
   isChallenge, challengeUnlocked, applyMissionRules,
 } from '../js/mission.js';
+import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, checkTeacherCode } from '../js/answers.js';
 const getNodeSupport = (d, id) => getNode(d, id).support;
 import { buildLoads } from '../js/loads.js';
 
@@ -338,6 +339,66 @@ test('チャレンジはどれも、工夫すれば受け取ってもらえて�
     assert.ok(r.accepted, `${id}: ${r.reasons.join('')}`);
     assert.ok(r.stars >= 2, `${id}: ${r.total}点 ${JSON.stringify(r.scores)}`);
   }
+});
+
+console.log('■ 回答例');
+test('回答例はどの依頼も、そのまま受け取ってもらえて 85〜90 点。書いてある点数とも一致する', () => {
+  for (const m of MISSIONS) {
+    const a = getAnswer(m.id), d = answerDesign(m.id);
+    assert.equal(d.members.length, a.road.length + a.members.length, `${m.id}: つなげなかった部材がある`);
+    for (const n of d.nodes) assert.ok(n.anchor || isValidPosition(d, n.x, n.y), `${m.id}: 置けない節点 ${n.x},${n.y}`);
+    const s = runSim(d, missionVehicle(m), missionVehicle(m).t, { ...cond0, rain: m.rain, wind: m.wind, windDir: m.windDir });
+    assert.equal(s.outcome, 'success', m.id);
+    const r = evaluateSubmission(d, m, s.outcome);
+    assert.ok(r.accepted, `${m.id}: ${r.reasons.join('')}`);
+    assert.equal(r.total, a.score, `${m.id}: ${JSON.stringify(r.scores)}`);
+    assert.ok(a.score >= 85 && a.score <= 90, `${m.id}: ${a.score}点`);
+  }
+});
+test('回答例は★1以上か先生モードで見られる。同じ点では「回答例ごえ」にならない', () => {
+  assert.equal(answerUnlocked({}, 'park'), false);
+  assert.equal(answerUnlocked({ park: { best: 40, stars: 1 } }, 'park'), true);
+  assert.equal(answerUnlocked({ park: { best: 40, stars: 1 } }, 'farm'), false);
+  assert.equal(answerUnlocked({}, 'farm', true), true);
+  const s = getAnswer('park').score;
+  assert.equal(beatsAnswer('park', s), false); assert.equal(beatsAnswer('park', s + 1), true);
+  assert.equal(beatsAnswer('park', undefined), false);
+});
+test('どの依頼にも、回答例をこえる設計がある（挑戦が成り立つ）', () => {
+  // 中腹の支点から道路を直接支える形（部材5本）
+  const strut = (span, xs, mat) => {
+    const d = emptyDesign(span), [a, b] = xs.map(x => addNode(d, x, 0));
+    addMember(d, 'L1', a, mat, true); addMember(d, a, b, mat, true); addMember(d, b, 'R1', mat, true);
+    addMember(d, 'L2', a, mat); addMember(d, 'R2', b, mat);
+    return d;
+  };
+  const better = {
+    park: () => warrenN(12, 2, 2, 'wood'),
+    farm: () => warrenN(16, 2, -1.5, 'glulam'),
+    town: () => strut(20, [6.5, 13.5], 'steel'),
+    logistics: () => strut(20, [6.5, 13.5], 'steel'),
+    quarry: () => warrenN(24, 3, -4, 'steel'),
+    resort: () => warrenN(20, 2, -1.5, 'glulam'),
+    heli: () => warrenN(16, 2, -1.5, 'glulam'),
+    rush: () => warrenN(20, 3, -3, 'glulam'),
+    cliff: () => {
+      const d = applyMissionRules(warrenN(24, 6, -2.5, 'wood'), mission('cliff'));
+      const by = (y, dir) => d.nodes.filter(n => !n.anchor && n.y === y).sort((p, q) => dir * (p.x - q.x))[0].id;
+      for (const y of [0, -2.5]) { addMember(d, 'L2', by(y, 1), 'wood'); addMember(d, 'R2', by(y, -1), 'wood'); }
+      return upgradeUntilOk(d, mission('cliff'), ['glulam', 'steel']);
+    },
+    final: () => warrenN(28, 4, 6, 'steel'),
+  };
+  for (const m of MISSIONS) {
+    const d = better[m.id](), r = evaluateSubmission(d, m, 'success');
+    const s = runSim(d, missionVehicle(m), missionVehicle(m).t, { ...cond0, rain: m.rain, wind: m.wind, windDir: m.windDir });
+    assert.equal(s.outcome, 'success', m.id);
+    assert.ok(r.accepted && beatsAnswer(m.id, r.total), `${m.id}: ${r.total}点（回答例 ${getAnswer(m.id).score}点）${r.reasons.join('')}`);
+  }
+});
+const codeCheck = [await checkTeacherCode('　ＡＢＣ ', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'), await checkTeacherCode('abc'), await checkTeacherCode('')];
+test('先生用コード：空白・全角・大文字を気にせずくらべ、ちがうコードは通さない', () => {
+  assert.deepEqual(codeCheck, [true, false, false]);
 });
 
 console.log(`\n${pass} 件成功` + (process.exitCode ? '（失敗あり）' : ''));
