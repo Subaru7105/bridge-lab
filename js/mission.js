@@ -1,7 +1,7 @@
 // 依頼（ミッション）の採点。UI や描画には依存しない。
 // 数値は授業用のかんたんな目安で、実際の橋の安全や寿命を保証するものではない。
 import { MATERIALS, VEHICLES, MISSIONS } from './data.js';
-import { designStats } from './model.js';
+import { designStats, getNode } from './model.js';
 import { estimateLimit, demandRatios } from './sim.js';
 
 export function getMission(id) { return MISSIONS.find(m => m.id === id) || null; }
@@ -10,6 +10,49 @@ export function missionVehicle(m) { return VEHICLES.find(v => v.id === m.vehicle
 export function missionCond(m) { return { rain: m.rain, wind: m.wind, windDir: m.windDir }; }
 
 const clamp01 = v => Math.max(0, Math.min(1, v));
+
+/** チャレンジの依頼か */
+export function isChallenge(m) { return m.tier === 'challenge'; }
+/** チャレンジに挑戦できるか（基本の最後の依頼で★1以上） */
+export function challengeUnlocked(progress) {
+  const last = MISSIONS.filter(m => !isChallenge(m)).at(-1);
+  return (progress?.[last.id]?.stars || 0) >= 1;
+}
+/** 依頼で使える材料 */
+export function allowedMaterials(m) { return m?.rules?.materials || Object.keys(MATERIALS); }
+
+/** 依頼の縛りを設計に当てはめる（崖の上の支点を使えなくする） */
+export function applyMissionRules(d, m) {
+  if (m?.rules?.topSupportsOff) for (const id of ['L1', 'R1']) { const n = getNode(d, id); if (n) n.support = null; }
+  return d;
+}
+
+/**
+ * 依頼の縛りを守れているか。帯と採点で使う。
+ * 戻り値: [{ key, ok, text（いまの状態）, rule（縛りの説明） }]
+ */
+export function ruleChecks(d, m) {
+  const r = m?.rules || {};
+  const out = [];
+  if (r.materials) {
+    const bad = d.members.filter(x => !r.materials.includes(x.mat)).length;
+    const names = r.materials.map(k => MATERIALS[k].name).join('・');
+    out.push({ key: 'materials', ok: bad === 0, rule: `材料は${names}だけ`, text: bad ? `使えない材料が ${bad} 本` : `${names}だけ` });
+  }
+  if (r.maxMass) {
+    const mass = designStats(d).mass;
+    out.push({ key: 'mass', ok: mass <= r.maxMass, rule: `総重量 ${r.maxMass} kg 以下`, text: `${Math.round(mass)} / ${r.maxMass} kg` });
+  }
+  if (r.maxMembers) {
+    const n = d.members.length;
+    out.push({ key: 'members', ok: n <= r.maxMembers, rule: `部材 ${r.maxMembers} 本以下`, text: `${n} / ${r.maxMembers} 本` });
+  }
+  if (r.topSupportsOff) {
+    const ok = ['L1', 'R1'].every(id => !getNode(d, id)?.support);
+    out.push({ key: 'supports', ok, rule: '崖の上の支点は使えない', text: ok ? '中腹の支点で支える' : '上の支点を使っている' });
+  }
+  return out;
+}
 
 /**
  * 耐用年数の目安。部材ごとに「材料の基本年数 × 雨の影響 × 力の余裕」を出し、いちばん短い部材で橋全体が決まる。
@@ -57,6 +100,7 @@ export function evaluateSubmission(d, mission, outcome, opts = { buckling: true 
   const reasons = [];
   if (!crossed) reasons.push('車が橋を渡りきれていません。');
   if (st.cost > mission.budget) reasons.push(`予算（${mission.budget} 万円）をこえています（${st.cost.toFixed(1)} 万円）。`);
+  for (const c of ruleChecks(d, mission)) if (!c.ok) reasons.push(`「${c.rule}」を守れていません（${c.text}）。`);
 
   const lim = estimateLimit(d, cond, vehicle, opts);
   const dem = demandRatios(d, cond, vehicle, vehicle.t, opts);

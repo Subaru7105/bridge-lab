@@ -2,9 +2,13 @@
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
-import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember } from '../js/model.js';
+import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode } from '../js/model.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf } from '../js/sim.js';
-import { evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate } from '../js/mission.js';
+import {
+  evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate,
+  isChallenge, challengeUnlocked, applyMissionRules,
+} from '../js/mission.js';
+const getNodeSupport = (d, id) => getNode(d, id).support;
 import { buildLoads } from '../js/loads.js';
 
 let pass = 0;
@@ -199,8 +203,11 @@ test('不安定な構造 → unstable（破損とは区別）', () => {
 
 console.log('■ 依頼の採点・耐用年数');
 test('依頼データ：谷の幅・車がそろっていて、配点の合計が100', () => {
-  assert.equal(MISSIONS.length, 5);
+  assert.equal(MISSIONS.length, 10);
+  assert.deepEqual(MISSIONS.map(m => m.level), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(MISSIONS.filter(isChallenge).length, 5, 'チャレンジは Lv6〜10');
   for (const m of MISSIONS) {
+    assert.ok(m.budget > 0, m.id + ' budget');
     assert.ok(SPANS.includes(m.span), m.id + ' span');
     assert.ok(missionVehicle(m), m.id + ' vehicle');
     assert.equal(m.weights.safety + m.weights.cost + m.weights.life, 100, m.id + ' weights');
@@ -246,9 +253,90 @@ test('採点：Lv1 は木材のプラットトラスで★3、Lv2 は雨のた�
   assert.ok(r2g.scores.life > r2.scores.life, '集成材のほうが耐用年数の点が高いはず');
 });
 test('採点：Lv3〜5 は全部を鉄にすると予算オーバーか、コストの点が低い（材料の使い分けが必要）', () => {
-  for (const m of MISSIONS.slice(2)) {
+  for (const m of MISSIONS.slice(2, 5)) {
     const r = evaluateSubmission(presetDesign('warren', m.span, 'steel'), m, 'success');
     assert.ok(!r.accepted || r.rates.cost < 0.5, `${m.id}: ${JSON.stringify(r.rates)}`);
+  }
+});
+
+console.log('■ チャレンジ（Lv6〜10）');
+const mission = id => MISSIONS.find(m => m.id === id);
+/** 等間隔のワーレントラス（n 区間・高さ h） */
+function warrenN(span, n, h, mat) {
+  const d = emptyDesign(span), p = span / n;
+  const b = ['L1']; for (let i = 1; i < n; i++) b.push(addNode(d, i * p, 0)); b.push('R1');
+  for (let i = 0; i < n; i++) addMember(d, b[i], b[i + 1], mat, true);
+  const t = []; for (let i = 0; i < n; i++) t.push(addNode(d, (i + 0.5) * p, h));
+  for (let i = 0; i < n - 1; i++) addMember(d, t[i], t[i + 1], mat);
+  for (let i = 0; i < n; i++) { addMember(d, b[i], t[i], mat); addMember(d, t[i], b[i + 1], mat); }
+  return d;
+}
+/** 安全率2倍・希望年数を満たすまで、いちばん弱い部材から順に材料を格上げする（解けることの確認用） */
+function upgradeUntilOk(d, m, path) {
+  const cond = { rain: m.rain, wind: m.wind, windDir: m.windDir }, v = missionVehicle(m);
+  for (let it = 0; it < 300; it++) {
+    const r = evaluateSubmission(d, { ...m, budget: 1e9, rules: {} }, 'success');
+    if (r.metrics.sf >= 2 && r.metrics.life >= m.life) return d;
+    const id = r.metrics.sf < 2 ? r.metrics.weakMemberId : r.metrics.lifeMemberId;
+    const up = x => { const i = path.indexOf(x.mat); if (i < path.length - 1) { x.mat = path[i + 1]; return true; } return false; };
+    if (!up(d.members.find(x => x.id === id))) {
+      const dem = demandRatios(d, cond, v, v.t, { buckling: true }).ratios;
+      const c = d.members.filter(x => path.indexOf(x.mat) < path.length - 1).sort((a, b) => dem.get(b.id) - dem.get(a.id))[0];
+      if (!c) return d; up(c);
+    }
+  }
+  return d;
+}
+test('チャレンジは Lv5 で★1以上をとると挑戦できる', () => {
+  assert.equal(challengeUnlocked({}), false);
+  assert.equal(challengeUnlocked({ quarry: { best: 40, stars: 1 } }), true);
+  assert.equal(challengeUnlocked({ farm: { best: 90, stars: 3 } }), false);
+});
+test('縛りを守らないと受け取ってもらえない（材料・重さ・本数・支点）', () => {
+  const r6 = evaluateSubmission(presetDesign('pratt', 20, 'steel'), mission('resort'), 'success');
+  assert.ok(!r6.accepted && r6.reasons.join('').includes('材料'), r6.reasons.join(''));
+  const r7 = evaluateSubmission(presetDesign('warren', 16, 'steel'), mission('heli'), 'success');
+  assert.ok(!r7.accepted && r7.reasons.join('').includes('総重量'), r7.reasons.join(''));
+  const r8 = evaluateSubmission(presetDesign('warren', 20, 'glulam'), mission('rush'), 'success');
+  assert.ok(!r8.accepted && r8.reasons.join('').includes('本以下'), r8.reasons.join(''));
+  const r9 = evaluateSubmission(presetDesign('arch', 24, 'steel'), mission('cliff'), 'success');
+  assert.ok(!r9.accepted && r9.reasons.join('').includes('崖の上の支点'), r9.reasons.join(''));
+});
+test('Lv9：崖の上の支点が使えないと、中腹の支点に1本ずつのアーチは不安定。2本ずつつなぐと安定する', () => {
+  const m = mission('cliff');
+  const d = applyMissionRules(presetDesign('arch', 24, 'steel'), m);
+  assert.equal(getNodeSupport(d, 'L1'), null);
+  assert.equal(staticCheck(d, { rain: 0, wind: 0 }, { buckling: true }).ok, false);
+  const deck = d.members.filter(x => x.road);
+  addMember(d, 'L2', deck[0].b, 'steel'); addMember(d, 'R2', deck[deck.length - 1].a, 'steel');
+  assert.equal(staticCheck(d, { rain: 0, wind: 0 }, { buckling: true }).ok, true);
+});
+test('チャレンジはどれも、工夫すれば受け取ってもらえて★2以上がとれる', () => {
+  const solutions = {
+    resort: () => upgradeUntilOk(warrenN(20, 3, 4, 'wood'), mission('resort'), ['wood', 'glulam']),
+    heli: () => {
+      // 集成材だけだと重すぎる。長い部材から順にカーボンへ替えて軽くする
+      const m = mission('heli'), d = presetDesign('pratt', 16, 'glulam');
+      const ok = () => { const r = evaluateSubmission(d, { ...m, budget: 1e9, rules: {} }, 'success'); return r.metrics.sf >= 2 && r.metrics.life >= m.life; };
+      for (const x of [...d.members].sort((a, b) => memberLength(d, b) - memberLength(d, a))) {
+        if (designStats(d).mass <= m.rules.maxMass) break;
+        x.mat = 'cfrp'; if (!ok()) x.mat = 'glulam';
+      }
+      return d;
+    },
+    rush: () => upgradeUntilOk(warrenN(20, 3, 3, 'wood'), mission('rush'), ['wood', 'glulam', 'steel']),
+    cliff: () => {
+      const d = applyMissionRules(presetDesign('arch', 24, 'wood'), mission('cliff'));
+      const deck = d.members.filter(x => x.road);
+      addMember(d, 'L2', deck[0].b, 'wood'); addMember(d, 'R2', deck[deck.length - 1].a, 'wood');
+      return upgradeUntilOk(d, mission('cliff'), ['wood', 'glulam', 'steel']);
+    },
+    final: () => upgradeUntilOk(warrenN(28, 7, 5.5, 'wood'), mission('final'), ['wood', 'glulam', 'steel']),
+  };
+  for (const [id, make] of Object.entries(solutions)) {
+    const r = evaluateSubmission(make(), mission(id), 'success');
+    assert.ok(r.accepted, `${id}: ${r.reasons.join('')}`);
+    assert.ok(r.stars >= 2, `${id}: ${r.total}点 ${JSON.stringify(r.scores)}`);
   }
 });
 

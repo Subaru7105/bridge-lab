@@ -332,8 +332,53 @@ console.log('■ PC（1440×900・マウス）');
     assert(await page.locator('#dlg [data-act=submit]').count() === 0, '提出ボタンが出ている');
     await page.click('#dlg .primary');
   });
-  await test('フリー設計にもどると、前の設計と条件がもどる。依頼の設計も残っている', async () => {
+  await test('チャレンジは、Lv5 で★1以上をとるまで鍵がかかっている', async () => {
     await page.click('#resetBtn');
+    await page.click('#missionBtn');
+    assert(await page.locator('#dlg .locked').isVisible(), '鍵の説明が出ない');
+    assert(await page.locator('#dlg [data-arg=resort]').count() === 0, 'チャレンジが選べてしまう');
+    await page.click('#dlg .dlg-head [data-act=close]');
+    // Lv5 で★1をとった状態にして読み込み直す
+    await page.evaluate(() => {
+      const k = 'bridge-lab-v2', data = JSON.parse(localStorage.getItem(k));
+      data.progress.quarry = { best: 50, stars: 1 };
+      localStorage.setItem(k, JSON.stringify(data));
+    });
+    await page.reload(); await page.waitForSelector('#bridgeCanvas');
+    await page.click('#missionBtn');
+    assert(await page.locator('#dlg .mcard.challenge').count() === 5, 'チャレンジが5つ出ない');
+  });
+  await test('チャレンジ：縛りが依頼書と帯に出て、使えない材料は選べない（Lv6 木の橋）', async () => {
+    await page.click('#dlg [data-arg=resort]');
+    assert((await text(page, '#dlg')).includes('天然木材・集成材だけ'), '依頼書に縛りが出ない');
+    await page.click('#dlg .primary');
+    assert(await page.locator('.matbtn[data-mat=steel]').isDisabled(), '鉄が選べてしまう');
+    assert(await page.locator('.matbtn[data-mat=cfrp]').isDisabled(), 'カーボンが選べてしまう');
+    assert(!(await page.locator('.matbtn[data-mat=glulam]').isDisabled()), '集成材が選べない');
+    assert((await text(page, '#brief')).includes('🔒'), '帯に縛りが出ない');
+  });
+  await test('チャレンジ：Lv8 は部材の本数が帯に出て、こえると赤くなる', async () => {
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-arg=rush]');
+    await page.click('#dlg .primary');
+    await page.selectOption('#presetSelect', 'warren'); // 19本 > 13本
+    const chip = page.locator('#brief .rule');
+    assert((await chip.innerText()).includes('19 / 13'), await chip.innerText());
+    assert(await page.locator('#brief .rule.over').count() === 1, '赤くならない');
+  });
+  await test('チャレンジ：Lv9 は崖の上の支点が「固定しない」になり、変えられない', async () => {
+    await page.click('#missionBtn');
+    await page.click('#dlg [data-arg=cliff]');
+    await page.click('#dlg .primary');
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    assert(d.span === 24, '谷の幅が 24 m ではない');
+    assert(['L1', 'R1'].every(id => !d.nodes.find(n => n.id === id).support), '上の支点が固定されたまま');
+    assert(d.nodes.find(n => n.id === 'L2').support === 'pin', '中腹の支点が使えない');
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join(' / '));
+  });
+  await test('フリー設計にもどると、前の設計と条件がもどる。依頼の設計も残っている', async () => {
+    if (await page.locator('#resetBtn').isVisible()) await page.click('#resetBtn');
     await page.click('#missionBtn');
     await page.click('#dlg [data-act=free]');
     assert(+(await text(page, '#statCount')) === freeCount, `部材数 ${await text(page, '#statCount')}（もとは ${freeCount}）`);

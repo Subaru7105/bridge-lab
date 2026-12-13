@@ -231,6 +231,14 @@ body.mission .condbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mcard .best { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; }
 .mcard .best .st { display: block; color: #b45309; font-size: 15px; letter-spacing: 1px; }
 .freebtn { margin-top: 4px; }
+.mhead { font-size: 13px; margin: 12px 0 0; color: #334155; }
+.mcard.challenge .lv { background: #c2410c; }
+.mcard .t small.rule { color: #9a3412; }
+.locked { font-size: 13px; color: #475569; background: #f1f5f9; border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px; }
+.specs .rulerow th, .specs .rulerow td { color: #9a3412; font-weight: 700; }
+.brief .chips > span.rule { border-color: #fdba74; background: #fff7ed; color: #9a3412; }
+.brief .chips > span.rule.over { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+.matbtn:disabled { text-decoration: line-through; }
 .letter { background: #fffdf5; border: 1px solid #f1e3b5; border-radius: 12px; padding: 12px 14px; margin-top: 8px; }
 .letter .from { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .letter .from .ic { font-size: 30px; }

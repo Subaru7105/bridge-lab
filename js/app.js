@@ -6,7 +6,10 @@ import {
 } from './model.js';
 import { Simulation, staticCheck, estimateLimit, BREAK_LABEL } from './sim.js';
 import { Renderer } from './render.js';
-import { getMission, missionVehicle, missionCond, evaluateSubmission } from './mission.js';
+import {
+  getMission, missionVehicle, missionCond, evaluateSubmission,
+  isChallenge, challengeUnlocked, allowedMaterials, applyMissionRules, ruleChecks,
+} from './mission.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('bridgeCanvas');
@@ -76,7 +79,8 @@ function load() {
       state.mode = 'mission'; state.missionId = m.id;
       applyMissionCond(m);
       const md = state.designs[m.id];
-      state.design = md && md.span === m.span ? md : emptyDesign(m.span);
+      state.design = applyMissionRules(md && md.span === m.span ? md : emptyDesign(m.span), m);
+      if (!allowedMaterials(m).includes(state.mat)) state.mat = allowedMaterials(m)[0];
     }
   } catch { /* 壊れたデータは無視 */ }
 }
@@ -518,7 +522,12 @@ function updateButtons() {
   const [txt, cls] = map[sim.phase];
   s.textContent = txt; s.className = 'status ' + cls;
   document.querySelectorAll('.tool').forEach(t => t.classList.toggle('active', t.dataset.tool === state.tool));
-  document.querySelectorAll('.matbtn').forEach(t => { const on = t.dataset.mat === state.mat; t.classList.toggle('active', on); t.setAttribute('aria-checked', on); });
+  const allowed = allowedMaterials(currentMission());
+  document.querySelectorAll('.matbtn').forEach(t => {
+    const on = t.dataset.mat === state.mat; t.classList.toggle('active', on); t.setAttribute('aria-checked', on);
+    const ok = allowed.includes(t.dataset.mat);
+    t.disabled = !ok; t.title = ok ? '' : 'この依頼では使えない材料です';
+  });
   $('undoBtn').disabled = !state.undo.length || sim.active;
   $('redoBtn').disabled = !state.redo.length || sim.active;
   const m = MATERIALS[state.mat];
@@ -560,7 +569,7 @@ function updateResult() {
     if (!c.res.ok) {
       return set('unstable', `<h3>⚠ 構造が不安定です</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。
         ${c.res.nodeId ? '<b>紫の点線の節点</b>のまわりが動いてしまいます。' : ''}
-        <ul><li>四角形の中に斜めの部材を入れて、三角形を作りましょう。</li><li>すべての部材が、支点（赤い丸）までつながっているか確認しましょう。</li></ul>`);
+        <ul><li>四角形の中に斜めの部材を入れて、三角形を作りましょう。</li><li>すべての部材が、支点（赤い丸）までつながっているか確認しましょう。</li><li>支点には、2本以上の部材をちがう向きでつなぐと、ぐらつきにくくなります。</li></ul>`);
     }
     const notes = [];
     if (c.gaps.length) notes.push(`道路面が <b>${c.gaps.map(g => `${g[0].toFixed(1)}〜${g[1].toFixed(1)} m`).join('、')}</b> の区間で途切れています。このままだと車が落ちます。`);
@@ -589,7 +598,7 @@ function updateResult() {
   switch (sim.outcome) {
     case 'unstable':
       return set('unstable', `<h3>⚠ 構造が不安定です</h3>部材が壊れたのではなく、<b>組み方そのものが形を保てない</b>ため、橋が崩れました。
-        <ul><li>四角形には斜めの部材を入れて三角形にしましょう。</li><li>部材が支点（赤い丸）までつながっているか確認しましょう。</li></ul>`);
+        <ul><li>四角形には斜めの部材を入れて三角形にしましょう。</li><li>部材が支点（赤い丸）までつながっているか確認しましょう。</li><li>支点には、2本以上の部材をちがう向きでつなぐと、ぐらつきにくくなります。</li></ul>`);
     case 'fell':
       return set('bad', `<h3>🌊 車が落ちてしまった</h3>${sim.broken.size ? '道路面の部材が壊れて、' : '道路面が途切れていて、'}車が通れませんでした。
         <ul><li>「道路面として描く」をオンにして、左右の崖の間を道路でつなぎましょう。</li></ul>`);
@@ -638,7 +647,7 @@ function updateSelectionPanel() {
       <dt>引っぱりに耐える力</dt><dd>${p.capTension.toFixed(0)} kN</dd>
       <dt>押しに耐える力</dt><dd>${capC.toFixed(0)} kN${state.buckling && p.capBuckle < p.capCrush ? '（座屈で決まる）' : ''}</dd>
       ${res}</dl>
-      <div class="row"><select id="selMat" ${sim.active ? 'disabled' : ''}>${MATERIAL_KEYS.map(k => `<option value="${k}" ${k === m.mat ? 'selected' : ''}>${MATERIALS[k].name}</option>`).join('')}</select>
+      <div class="row"><select id="selMat" ${sim.active ? 'disabled' : ''}>${MATERIAL_KEYS.map(k => `<option value="${k}" ${k === m.mat ? 'selected' : ''} ${allowedMaterials(currentMission()).includes(k) ? '' : 'disabled'}>${MATERIALS[k].name}</option>`).join('')}</select>
       <label class="check"><input type="checkbox" id="selRoad" ${m.road ? 'checked' : ''} ${sim.active ? 'disabled' : ''}> 道路面</label></div>
       <div class="row"><button id="selAll" ${sim.active ? 'disabled' : ''}>全部材をこの材料に</button></div>`;
     el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この部材を消す</button></div>`);
@@ -657,10 +666,10 @@ function updateSelectionPanel() {
       <dt>つながる部材</dt><dd>${deg} 本</dd>
       ${u ? `<dt>変形（計算値）</dt><dd>${(Math.hypot(u[0], u[1]) * 1000).toFixed(2)} mm</dd>` : ''}
       </dl>
-      ${n.anchor ? `<div class="field"><label for="selSupport">支点の種類</label><select id="selSupport" ${sim.active ? 'disabled' : ''}>
+      ${n.anchor ? `<div class="field"><label for="selSupport">支点の種類</label><select id="selSupport" ${sim.active || lockedSupport(n) ? 'disabled' : ''}>
           <option value="pin" ${n.support === 'pin' ? 'selected' : ''}>ピン支持（縦・横とも固定）</option>
           <option value="roller" ${n.support === 'roller' ? 'selected' : ''}>ローラー支持（縦だけ固定・横に動ける）</option>
-          <option value="" ${!n.support ? 'selected' : ''}>固定しない</option></select></div>`
+          <option value="" ${!n.support ? 'selected' : ''}>固定しない</option></select>${lockedSupport(n) ? '<p class="muted">この依頼では、崖の上の支点は使えません。</p>' : ''}</div>`
         : `<p class="muted">「↖ 選択・移動」でドラッグすると位置を動かせます。</p>`}`;
     if (!n.anchor) el.insertAdjacentHTML('afterbegin', `<div class="row quick"><button id="selDel" class="danger" ${sim.active ? 'disabled' : ''}>🗑 この節点を消す（つながる部材も消えます）</button></div>`);
     if (n.anchor) $('selSupport').onchange = e => { beginChange(); n.support = e.target.value || null; designChanged(); };
@@ -828,7 +837,7 @@ function bind() {
     if (sim.active) return;
     if (state.design.members.length && !confirm('部材と節点をすべて消しますか？（「戻る」で元に戻せます）')) return;
     beginChange();
-    const d = emptyDesign(state.design.span); d.seq = state.design.seq;
+    const d = applyMissionRules(emptyDesign(state.design.span), currentMission()); d.seq = state.design.seq;
     state.design = d; state.selection = null; state.pending = null;
     designChanged();
   });
@@ -837,9 +846,10 @@ function bind() {
     if (!id) return;
     if (state.design.members.length && state.design.modified && !confirm('いまの設計を置きかえますか？（「戻る」で元に戻せます）')) return;
     beginChange();
-    setDesign(presetDesign(id, state.design.span, state.mat));
+    setDesign(applyMissionRules(presetDesign(id, state.design.span, state.mat), currentMission()));
     const p = PRESETS.find(x => x.id === id);
-    if (p?.note) toast(`${p.name}：${p.note}`);
+    if (currentMission()?.rules?.topSupportsOff) toast('この依頼では崖の上の支点が使えません。中腹の支点（下の赤い丸）で支えよう。');
+    else if (p?.note) toast(`${p.name}：${p.note}`);
   });
   $('spanSelect').addEventListener('change', e => {
     const span = +e.target.value;
@@ -953,7 +963,8 @@ function switchTo(mode, missionId) {
     const m = getMission(missionId);
     applyMissionCond(m);
     const saved = state.designs[missionId];
-    d = saved && saved.span === m.span ? saved : emptyDesign(m.span);
+    d = applyMissionRules(saved && saved.span === m.span ? saved : emptyDesign(m.span), m);
+    if (!allowedMaterials(m).includes(state.mat)) state.mat = allowedMaterials(m)[0];
   } else {
     const f = state.freeCond;
     if (f) { Object.assign(state.cond, f.cond); state.vehicle = VEHICLES[f.vehicle] || VEHICLES[0]; state.weightT = f.weightT; state.buckling = f.buckling; }
@@ -975,7 +986,8 @@ function renderBrief(st = designStats(state.design)) {
   const over = st.cost > m.budget;
   el.innerHTML = `<span class="who"><span aria-hidden="true">${m.icon}</span> <b>Lv${m.level}</b> ${m.client}「${m.title}」</span>
     <span class="chips"><span>🏞 谷 ${m.span} m</span><span>🚗 ${v.name} ${v.t} t</span>${m.rain ? '<span>🌧 雨</span>' : ''}${m.wind ? '<span>🌬 横風</span>' : ''}
-    <span class="${over ? 'over' : ''}">💰 ${st.cost.toFixed(1)} / ${m.budget} 万円${over ? '（予算オーバー）' : ''}</span><span>⏳ 希望 ${m.life} 年</span></span>
+    <span class="${over ? 'over' : ''}">💰 ${st.cost.toFixed(1)} / ${m.budget} 万円${over ? '（予算オーバー）' : ''}</span><span>⏳ 希望 ${m.life} 年</span>
+    ${ruleChecks(state.design, m).map(c => `<span class="rule${c.ok ? '' : ' over'}" title="${c.rule}">🔒 ${c.ok ? c.text : c.rule + '：' + c.text}</span>`).join('')}</span>
     <button id="briefOpen" class="subtle">📄 依頼書を読む</button>`;
 }
 
@@ -988,16 +1000,28 @@ function openDialog(html) {
 function closeDialog() { if (dlg.open) dlg.close(); }
 const dlgHead = title => `<div class="dlg-head"><h2 id="dlgTitle">${title}</h2><button class="iconbtn" data-act="close" aria-label="とじる">✕</button></div>`;
 
+function lockedSupport(n) { return !!currentMission()?.rules?.topSupportsOff && (n.id === 'L1' || n.id === 'R1'); }
+
+function missionCard(m) {
+  const v = missionVehicle(m), p = state.progress[m.id];
+  const cur = state.mode === 'mission' && state.missionId === m.id;
+  const rules = ruleChecks(emptyDesign(m.span), m).map(c => c.rule).join('・');
+  return `<button class="mcard${cur ? ' current' : ''}${isChallenge(m) ? ' challenge' : ''}" data-act="pick" data-arg="${m.id}">
+    <span class="lv">Lv${m.level}</span><span class="ic" aria-hidden="true">${m.icon}</span>
+    <span class="t"><b>${m.title}</b><small>${m.client}・谷 ${m.span} m・${v.name}</small>${rules ? `<small class="rule">🔒 ${rules}</small>` : ''}</span>
+    <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${p.best}点` : '未提出'}</span></button>`;
+}
+
 function showMissionList() {
+  const basic = MISSIONS.filter(m => !isChallenge(m)), challenge = MISSIONS.filter(isChallenge);
+  const open = challengeUnlocked(state.progress);
+  const last = basic[basic.length - 1];
   openDialog(dlgHead('📋 依頼を選ぶ') + `<p class="muted">依頼主の希望に合わせて橋を設計し、テスト走行で渡れたら提出しよう。</p>
-    <div class="mlist">${MISSIONS.map(m => {
-      const v = missionVehicle(m), p = state.progress[m.id];
-      const cur = state.mode === 'mission' && state.missionId === m.id;
-      return `<button class="mcard${cur ? ' current' : ''}" data-act="pick" data-arg="${m.id}">
-        <span class="lv">Lv${m.level}</span><span class="ic" aria-hidden="true">${m.icon}</span>
-        <span class="t"><b>${m.title}</b><small>${m.client}・谷 ${m.span} m・${v.name}</small></span>
-        <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${p.best}点` : '未提出'}</span></button>`;
-    }).join('')}</div>
+    <h3 class="mhead">基本（Lv1〜${last.level}）</h3>
+    <div class="mlist">${basic.map(missionCard).join('')}</div>
+    <h3 class="mhead">🔥 チャレンジ（Lv${challenge[0].level}〜${challenge[challenge.length - 1].level}）</h3>
+    ${open ? `<p class="muted">それぞれ、新しい「縛り」があります。</p><div class="mlist">${challenge.map(missionCard).join('')}</div>`
+      : `<p class="locked">🔒 Lv${last.level}「${last.title}」で★1以上をとると、もっとむずかしい依頼に挑戦できます。</p>`}
     <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>`);
 }
 
@@ -1014,6 +1038,7 @@ function showBrief() {
       <tr><th>天気</th><td>${weather}</td></tr>
       <tr><th>予算</th><td>${m.budget} 万円まで（こえると受け取ってもらえない）</td></tr>
       <tr><th>希望の耐用年数</th><td>${m.life} 年以上</td></tr>
+      ${ruleChecks(emptyDesign(m.span), m).map(c => `<tr class="rulerow"><th>🔒 縛り</th><td>${c.rule}（守らないと受け取ってもらえない）</td></tr>`).join('')}
     </tbody></table>
     <div class="weights">この依頼主が大事にすること（配点）：<span>🛡 安全 ${w.safety}</span><span>💰 コスト ${w.cost}</span><span>⏳ 耐用年数 ${w.life}</span></div>
   </div>
@@ -1035,7 +1060,8 @@ function showSubmitPrompt() {
   const over = st.cost > m.budget;
   openDialog(dlgHead('🏁 テスト走行の結果') + `<p>${sim.outcome === 'success' ? '🎉 <b>車が渡りきりました！</b>' : `⚠ <b>渡れたけれど、部材が ${sim.broken.size} 本壊れました。</b>`}</p>
     <ul class="mini"><li>コスト ${st.cost.toFixed(1)} 万円（予算 ${m.budget} 万円${over ? '<b class="ngtext">をこえています</b>' : '以内'}）</li>
-    <li>最大負荷率 ${(sim.maxRatio * 100).toFixed(0)}%</li></ul>
+    <li>最大負荷率 ${(sim.maxRatio * 100).toFixed(0)}%</li>
+    ${ruleChecks(state.design, m).map(c => `<li>${c.rule}：${c.ok ? '守れています' : `<b class="ngtext">守れていません（${c.text}）</b>`}</li>`).join('')}</ul>
     <p>この橋を${m.client}に提出しますか？</p>
     <div class="btnrow"><button class="primary" data-act="submit">📨 依頼主に提出する</button><button data-act="close">🔧 もう少し直す</button></div>`);
 }
@@ -1046,19 +1072,23 @@ function showEvaluation() {
   const r = evaluateSubmission(state.design, m, sim.outcome, { buckling: true });
   const prev = state.progress[m.id];
   const better = r.accepted && (!prev || r.total > prev.best);
+  const wasOpen = challengeUnlocked(state.progress);
   if (better) { state.progress[m.id] = { best: r.total, stars: r.stars }; save(); }
+  const justOpened = !wasOpen && challengeUnlocked(state.progress);
   const mt = r.metrics, w = m.weights;
   const row = (label, detail, key) => {
     const pct = Math.round(100 * r.scores[key] / w[key]);
     return `<div class="erow"><div class="elabel"><b>${label}</b><span>${detail}</span></div>
       <div class="ebar" role="img" aria-label="${label} ${r.scores[key]}点（${w[key]}点中）"><i style="width:${pct}%"></i></div><div class="escore">${r.scores[key]}<small> / ${w[key]}</small></div></div>`;
   };
-  const next = MISSIONS[MISSIONS.indexOf(m) + 1];
+  let next = MISSIONS[MISSIONS.indexOf(m) + 1];
+  if (next && isChallenge(next) && !challengeUnlocked(state.progress)) next = null;
   openDialog(dlgHead(`📨 ${m.client}の評価`) + `
     <div class="eval${r.accepted ? '' : ' ng'}">
       <div class="estars" role="img" aria-label="星 ${r.stars} つ（3つ中）">${starText(r.stars)}</div>
       <div class="etotal"><b>${r.total}</b> / 100 点</div>
       ${better && prev ? '<div class="newbest">🏅 自己ベスト更新！</div>' : ''}
+      ${justOpened ? '<div class="newbest">🔓 チャレンジ（Lv6〜10）に挑戦できるようになりました！</div>' : ''}
     </div>
     <div class="voice"><span class="ic" aria-hidden="true">${m.icon}</span><div class="bubble">${r.comments.map(c => `<p>${c}</p>`).join('')}</div></div>
     ${r.accepted ? `<div class="erows">
