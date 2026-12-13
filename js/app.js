@@ -61,7 +61,7 @@ function load() {
 
 // ---------------- 初期化：UI部品の生成 ----------------
 function buildUI() {
-  $('matbar').innerHTML = MATERIAL_KEYS.map(k => {
+  $('matbar').innerHTML = '<span class="matlabel">描く材料</span>' + MATERIAL_KEYS.map(k => {
     const m = MATERIALS[k];
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
@@ -161,18 +161,37 @@ function pointAt(px, py, touch, exclude) {
   return { id: null, x: s.x, y: s.y };
 }
 
-/** 手描きの軌跡を、約 FREE_SEG ごとの点列に区切る */
+/**
+ * 手描きの軌跡を、線に沿ってほぼ FREE_SEG ごとの「等間隔」の点列に区切る。
+ * 全長から本数を決めて均等に割るので、最後の1本だけ短くなることもない。
+ */
 function planFreehand(path, startId, endId) {
   const d = state.design;
   const nearNode = (x, y) => d.nodes.find(n => Math.hypot(n.x - x, n.y - y) < (n.anchor ? 0.9 : 0.5));
-  const snapXY = (x, y) => { const g = state.snap ? 0.5 : 0.05; return [Math.round(x / g) * g, Math.round(y / g) * g]; };
+  // 途中の点は細かい方眼（0.1 m）にだけ寄せる。粗く寄せると等間隔が崩れるため
+  const tidy = v => (state.snap ? Math.round(v * 10) / 10 : v);
+  // 始点・終点が節点に吸着していれば、その位置を軌跡の端にする
+  const line = path.map(p => [p[0], p[1]]);
+  if (startId) { const n = getNode(d, startId); line[0] = [n.x, n.y]; }
+  if (endId) { const n = getNode(d, endId); line[line.length - 1] = [n.x, n.y]; }
+  // 軌跡の長さ（累積）
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  const total = cum[cum.length - 1];
+  const at = len => {
+    let i = 1;
+    while (i < line.length - 1 && cum[i] < len) i++;
+    const seg = cum[i] - cum[i - 1] || 1;
+    const t = Math.min(1, Math.max(0, (len - cum[i - 1]) / seg));
+    return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+  };
   const pts = [];
   const push = (x, y, id) => {
     if (!id) {
       const nn = nearNode(x, y);
       if (nn) { id = nn.id; x = nn.x; y = nn.y; }
       else {
-        [x, y] = snapXY(x, y);
+        x = tidy(x); y = tidy(y);
         if (!isValidPosition(d, x, y)) return;
       }
     }
@@ -180,22 +199,11 @@ function planFreehand(path, startId, endId) {
     if (last && (last.id && last.id === id || Math.hypot(last.x - x, last.y - y) < 0.3)) return;
     pts.push({ x, y, id: id || null });
   };
-  const first = path[0];
-  push(first[0], first[1], startId);
-  let lx = first[0], ly = first[1];
-  for (const [x, y] of path) {
-    if (Math.hypot(x - lx, y - ly) >= FREE_SEG) { push(x, y, null); lx = x; ly = y; }
-  }
-  const last = path[path.length - 1];
-  if (pts.length > 1 && !endId) {
-    const prev = pts[pts.length - 1];
-    if (Math.hypot(prev.x - last[0], prev.y - last[1]) < FREE_SEG * 0.45 && !prev.id) pts.pop();
-  } else if (pts.length > 1 && endId) {
-    const prev = pts[pts.length - 1];
-    const e = getNode(d, endId);
-    if (Math.hypot(prev.x - e.x, prev.y - e.y) < FREE_SEG * 0.45 && !prev.id) pts.pop();
-  }
-  push(last[0], last[1], endId);
+  push(line[0][0], line[0][1], startId);
+  const n = Math.max(1, Math.round(total / FREE_SEG));
+  for (let k = 1; k < n; k++) { const [x, y] = at(total * k / n); push(x, y, null); }
+  const e = line[line.length - 1];
+  push(e[0], e[1], endId);
   return pts;
 }
 
@@ -268,9 +276,14 @@ function onPointerMove(e) {
     dr.moved = true;
   }
   if (dr.kind === 'free' && dr.moved) {
-    const w = renderer.toWorld(px, py);
-    const lp = dr.path[dr.path.length - 1];
-    if (Math.hypot(w.x - lp[0], w.y - lp[1]) > 0.1) dr.path.push([w.x, w.y]);
+    // マウスを速く動かすと位置の通知が粗くなるので、ブラウザがまとめた途中の位置も使う
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of (evs.length ? evs : [e])) {
+      const lp2 = localPoint(ev);
+      const w = renderer.toWorld(lp2.px, lp2.py);
+      const lp = dr.path[dr.path.length - 1];
+      if (Math.hypot(w.x - lp[0], w.y - lp[1]) > 0.05) dr.path.push([w.x, w.y]);
+    }
     const endId = magnetNode(px, py, touch, positions(), dr.startNode);
     state.hover = endId ? { type: 'node', id: endId } : null;
     state.preview = { kind: 'free', path: dr.path, pts: planFreehand(dr.path, dr.startNode, endId), mat: state.mat, road: state.road };
@@ -752,9 +765,16 @@ function bind() {
     const b = e.target.closest('.matbtn'); if (!b) return;
     state.mat = b.dataset.mat;
     const s = state.selection;
+    const name = MATERIALS[state.mat].name;
     if (s?.type === 'member' && !sim.active) {
       const m = state.design.members.find(x => x.id === s.id);
-      if (m && m.mat !== state.mat) { beginChange(); m.mat = state.mat; designChanged(); toast(`選択中の部材を${MATERIALS[state.mat].name}にしました。`); }
+      if (m && m.mat !== state.mat) { beginChange(); m.mat = state.mat; designChanged(); toast(`選択中の部材を${name}にしました。`); }
+    } else if (!sim.active && state.design.members.some(m => m.mat !== state.mat)) {
+      // 材料ボタンは「これから描く部材」の材料。今ある橋は変わらないことを伝え、まとめて変える手段を出す
+      toast(`これから描く部材を${name}にします（今ある橋はそのまま）。`, {
+        label: `今ある部材もすべて${name}にする`,
+        fn: () => { beginChange(); state.design.members.forEach(m => { m.mat = state.mat; }); designChanged(); toast(`すべての部材を${name}にしました。`); },
+      });
     }
     save(); updateButtons();
   });

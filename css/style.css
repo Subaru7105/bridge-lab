@@ -79,6 +79,7 @@ select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; b
 }
 .toolbar-right { margin-left: auto; display: flex; gap: 6px; }
 .matbar { display: inline-flex; gap: 3px; align-items: center; background: #f1f5f9; padding: 3px; border-radius: 11px; }
+.matlabel { font-size: 11px; font-weight: 700; color: #475569; padding: 0 4px 0 6px; }
 .matbtn { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: transparent; }
 .matbtn .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .matbtn.active { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 2px rgba(245,158,11,.2); }

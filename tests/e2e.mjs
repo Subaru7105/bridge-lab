@@ -153,6 +153,43 @@ console.log('■ PC（1440×900・マウス）');
     await page.click('#undoBtn');
     assert(+(await text(page, '#statCount')) === 0, '1回の「戻る」で全部消えない');
   });
+  await test('手描き：マウスを速く動かしても（位置の通知が少なくても）節点が等間隔になる', async () => {
+    await page.click('#clearBtn');
+    await page.click('[data-tool=free]');
+    const P = await toScreen(page);
+    // 途中の通知を3回だけにして、速いマウス操作をまねる
+    await page.mouse.move(P(2, 4).x, P(2, 4).y); await page.mouse.down();
+    await page.mouse.move(P(6.3, 4).x, P(6.3, 4).y);
+    await page.mouse.move(P(13.1, 4).x, P(13.1, 4).y);
+    await page.mouse.move(P(18, 4).x, P(18, 4).y);
+    await page.mouse.up();
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    const lens = d.members.map(m => {
+      const a = d.nodes.find(n => n.id === m.a), b = d.nodes.find(n => n.id === m.b);
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    });
+    assert(lens.length === 8, `部材数 ${lens.length}（16 mを約2 mで区切ると8本）`);
+    const spread = Math.max(...lens) - Math.min(...lens);
+    assert(spread <= 0.25, `部材の長さがそろっていない: ${lens.map(v => v.toFixed(2)).join(', ')}`);
+    await page.click('#undoBtn');
+  });
+  await test('材料を変えると「今ある部材もすべて変える」ボタンが出て、押すと全部変わる', async () => {
+    await page.selectOption('#presetSelect', 'warren');
+    await page.click('.matbtn[data-mat=wood]');
+    await page.selectOption('#presetSelect', 'warren'); // 木材で作り直す
+    const before = await text(page, '#statCost');
+    await page.click('.matbtn[data-mat=cfrp]');
+    const t = page.locator('#toast');
+    assert((await t.innerText()).includes('今ある橋はそのまま'), 'お知らせが出ない: ' + await t.innerText());
+    assert(await text(page, '#statCost') === before, 'ボタンを押す前に橋が変わった');
+    await t.locator('button').click();
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    assert(d.members.every(m => m.mat === 'cfrp'), '全部がカーボンにならない');
+    assert(await text(page, '#statCost') !== before, 'コストが変わらない');
+    await page.click('#undoBtn');
+    const d2 = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
+    assert(d2.members.every(m => m.mat === 'wood'), '1回の「戻る」で木材にもどらない');
+  });
   await test('直線ツールのドラッグで部材を描ける', async () => {
     await page.click('#clearBtn');
     await page.click('[data-tool=line]');
