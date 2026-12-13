@@ -10,6 +10,7 @@ import {
   getMission, missionVehicle, missionCond, evaluateSubmission,
   isChallenge, challengeUnlocked, allowedMaterials, applyMissionRules, ruleChecks,
 } from './mission.js';
+import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, checkTeacherCode } from './answers.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('bridgeCanvas');
@@ -48,6 +49,7 @@ const state = {
   designs: {},       // 依頼ごと（とフリー設計）の設計。切りかえても消えない
   progress: {},      // 依頼ごとの自己ベスト { best, stars }
   freeCond: null,    // 依頼に入る前のフリー設計の条件
+  teacher: false,    // 先生モード（回答例をいつでも見られる）。保存しないので、ページを閉じると元にもどる
   firstRun: true,    // 初めて開いたときは依頼の一覧を出す
 };
 
@@ -1019,12 +1021,12 @@ function missionCard(m) {
   return `<button class="mcard${cur ? ' current' : ''}${isChallenge(m) ? ' challenge' : ''}" data-act="pick" data-arg="${m.id}">
     <span class="lv">Lv${m.level}</span><span class="ic" aria-hidden="true">${m.icon}</span>
     <span class="t"><b>${m.title}</b><small>${m.client}・谷 ${m.span} m・${v.name}</small>${rules ? `<small class="rule">🔒 ${rules}</small>` : ''}</span>
-    <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${p.best}点` : '未提出'}</span></button>`;
+    <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${beatsAnswer(m.id, p.best) ? '<span role="img" aria-label="回答例ごえ" title="回答例ごえ">👑</span> ' : ''}${p.best}点` : '未提出'}</span></button>`;
 }
 
 function showMissionList() {
   const basic = MISSIONS.filter(m => !isChallenge(m)), challenge = MISSIONS.filter(isChallenge);
-  const open = challengeUnlocked(state.progress);
+  const open = state.teacher || challengeUnlocked(state.progress);
   const last = basic[basic.length - 1];
   openDialog(dlgHead('📋 依頼を選ぶ') + `<p class="muted">依頼主の希望に合わせて橋を設計し、テスト走行で渡れたら提出しよう。</p>
     <h3 class="mhead">基本（Lv1〜${last.level}）</h3>
@@ -1032,7 +1034,9 @@ function showMissionList() {
     <h3 class="mhead">🔥 チャレンジ（Lv${challenge[0].level}〜${challenge[challenge.length - 1].level}）</h3>
     ${open ? `<p class="muted">それぞれ、新しい「縛り」があります。</p><div class="mlist">${challenge.map(missionCard).join('')}</div>`
       : `<p class="locked">🔒 Lv${last.level}「${last.title}」で★1以上をとると、もっとむずかしい依頼に挑戦できます。</p>`}
-    <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>`);
+    <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>
+    <div class="teacherrow">${state.teacher ? '<span class="on">🔑 先生モード中：すべての回答例を見られます</span><button class="subtle" data-act="teacher-off">終わる</button>'
+      : '<button class="subtle" data-act="teacher">🔑 先生用</button>'}</div>`);
 }
 
 function showBrief() {
@@ -1053,7 +1057,97 @@ function showBrief() {
     <div class="weights">この依頼主が大事にすること（配点）：<span>🛡 安全 ${w.safety}</span><span>💰 コスト ${w.cost}</span><span>⏳ 耐用年数 ${w.life}</span></div>
   </div>
   <p class="muted">テスト走行で車が渡りきれたら、依頼主に提出できます。何度でも試してから提出してかまいません。</p>
-  <div class="btnrow"><button class="primary" data-act="close">✏️ 設計をはじめる</button></div>`);
+  <div class="btnrow">${answerButton(m)}<button class="primary" data-act="close">✏️ 設計をはじめる</button></div>
+  ${answerUnlocked(state.progress, m.id, state.teacher) ? '' : '<p class="muted right">💡 回答例は、★1以上をとると見られます。</p>'}`);
+}
+
+// ---------------- 回答例 ----------------
+const answerButton = m => (answerUnlocked(state.progress, m.id, state.teacher) ? '<button data-act="answer">💡 回答例を見る</button>' : '');
+
+/** 点数の内訳（安全・コスト・耐用年数）の行。評価と回答例で使う */
+function scoreRows(m, r) {
+  const mt = r.metrics, w = m.weights;
+  const row = (label, detail, key) => {
+    const pct = Math.round(100 * r.scores[key] / w[key]);
+    return `<div class="erow"><div class="elabel"><b>${label}</b><span>${detail}</span></div>
+      <div class="ebar" role="img" aria-label="${label} ${r.scores[key]}点（${w[key]}点中）"><i style="width:${pct}%"></i></div><div class="escore">${r.scores[key]}<small> / ${w[key]}</small></div></div>`;
+  };
+  return `<div class="erows">
+      ${row('🛡 安全', `安全率 ${mt.sf >= 99 ? '99 以上' : mt.sf.toFixed(1)} 倍（限界 約 ${mt.limitT >= 200 ? '200 t 以上' : mt.limitT.toFixed(1) + ' t'}）`, 'safety')}
+      ${row('💰 コスト', `${mt.cost.toFixed(1)} 万円 ／ 予算 ${mt.budget} 万円`, 'cost')}
+      ${row('⏳ 耐用年数', `約 ${Math.round(mt.life)} 年 ／ 希望 ${mt.want} 年`, 'life')}
+    </div>`;
+}
+
+/**
+ * 回答例を見る画面。専用のキャンバスと試験を使うので、生徒の設計には触れない。
+ * 見るだけで、設計として読み込んだり提出したりはできない。
+ */
+let answerView = null;
+function showAnswer() {
+  const m = currentMission();
+  if (!m || !answerUnlocked(state.progress, m.id, state.teacher)) return;
+  const ans = getAnswer(m.id), d = answerDesign(m.id), r = evaluateSubmission(d, m, 'success');
+  const best = state.progress[m.id]?.best;
+  const used = MATERIAL_KEYS.map(k => [k, d.members.filter(x => x.mat === k).length]).filter(x => x[1]);
+  openDialog(dlgHead(`💡 回答例（Lv${m.level}）`) + `
+    <p class="anslead"><b class="anstotal">${r.total} 点</b> の設計です。${ans.lead}</p>
+    <canvas id="ansCanvas" class="anscanvas" role="img" aria-label="回答例の橋の図"></canvas>
+    <div class="ansbar"><span class="ansmats" id="ansLegend">${used.map(([k, n]) => `<span><i style="background:${MATERIALS[k].color}"></i>${MATERIALS[k].name} ${n}本</span>`).join('')}</span>
+      <button id="ansRun" data-act="answer-run">▶ 走らせてみる</button></div>
+    <h3 class="mhead">この設計の工夫</h3>
+    <ul class="mini">${ans.points.map(p => `<li>${p}</li>`).join('')}</ul>
+    ${scoreRows(m, r)}
+    <p class="ansgoal">${beatsAnswer(m.id, best) ? `👑 あなたの自己ベストは ${best} 点。回答例をこえています！` : `👑 <b>${r.total + 1} 点以上</b>で「回答例ごえ」！ 正解は1つではありません。自分の工夫でこえてみよう。<br>ヒント：${ans.hint}`}</p>
+    <div class="btnrow"><button class="primary" data-act="close">✏️ 自分の設計にもどる</button></div>`);
+  dlg.scrollTop = 0;
+  const view = { renderer: new Renderer($('ansCanvas')), sim: new Simulation(), design: d, mission: m, last: 0 };
+  answerView = view;
+  view.renderer.resize(d.span);
+  const loop = t => {
+    if (answerView !== view || !dlg.open || !$('ansCanvas')) return; // 閉じた・別の画面に変わったら止める
+    drawAnswer(view, view.last ? Math.min((t - view.last) / 1000, 0.05) : 0);
+    view.last = t;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+function runAnswer() {
+  const { sim: s, design, mission } = answerView;
+  const v = missionVehicle(mission);
+  s.start(design, { ...missionCond(mission), speed: SPEEDS[2][0] }, v, v.t, { buckling: true }, 50);
+  $('ansRun').disabled = true;
+}
+function drawAnswer({ renderer: rd, sim: s, design, mission }, dt) {
+  const box = rd.canvas.getBoundingClientRect();
+  if (Math.abs(box.width - rd.W) > 0.5 || Math.abs(box.height - rd.H) > 0.5) rd.resize(design.span); // 画面の向きが変わったとき
+  if (s.phase === 'running') {
+    s.step(dt);
+    if (s.phase === 'done') { $('ansRun').disabled = false; $('ansRun').textContent = '▶ もう一度走らせる'; }
+  }
+  const pos = s.hasResult ? s.nodePositions(50) : new Map(design.nodes.map(n => [n.id, [n.x, n.y]]));
+  // 材料の使い分けを見せたいので、走行中も部材は材料の色のままにする
+  rd.draw({
+    design, pos, mode: 'edit', cond: missionCond(mission), dt, animateWeather: true,
+    car: s.hasResult ? { pose: s.carPose(pos), vehicle: missionVehicle(mission), weightT: s.weightT } : null,
+    scaleLabel: s.hasResult ? '変形の表示：×50' : '',
+  });
+}
+
+/** 先生用コードの入力 */
+function showTeacher(msg = '') {
+  openDialog(dlgHead('🔑 先生用') + `<p>コードを入力すると、すべての依頼（Lv1〜${MISSIONS.length}）とその回答例を見られます。ページを閉じると元にもどります。</p>
+    <form id="teacherForm" class="teacherform"><label for="teacherCode">コード</label>
+      <input id="teacherCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" ${msg ? 'aria-describedby="teacherMsg" aria-invalid="true"' : ''}>
+      <button class="primary">入力する</button></form>
+    <p class="ngtext" id="teacherMsg" role="alert">${msg}</p>
+    <div class="btnrow"><button data-act="list">📋 依頼一覧にもどる</button></div>`);
+  $('teacherCode').focus();
+  $('teacherForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (await checkTeacherCode($('teacherCode').value)) { state.teacher = true; showMissionList(); }
+    else showTeacher('コードがちがいます。');
+  });
 }
 
 /** テスト走行が終わったら、提出するか選んでもらう */
@@ -1085,29 +1179,22 @@ function showEvaluation() {
   const wasOpen = challengeUnlocked(state.progress);
   if (better) { state.progress[m.id] = { best: r.total, stars: r.stars }; save(); }
   const justOpened = !wasOpen && challengeUnlocked(state.progress);
-  const mt = r.metrics, w = m.weights;
-  const row = (label, detail, key) => {
-    const pct = Math.round(100 * r.scores[key] / w[key]);
-    return `<div class="erow"><div class="elabel"><b>${label}</b><span>${detail}</span></div>
-      <div class="ebar" role="img" aria-label="${label} ${r.scores[key]}点（${w[key]}点中）"><i style="width:${pct}%"></i></div><div class="escore">${r.scores[key]}<small> / ${w[key]}</small></div></div>`;
-  };
   let next = MISSIONS[MISSIONS.indexOf(m) + 1];
-  if (next && isChallenge(next) && !challengeUnlocked(state.progress)) next = null;
+  if (next && isChallenge(next) && !state.teacher && !challengeUnlocked(state.progress)) next = null;
+  const target = getAnswer(m.id).score, crown = r.accepted && beatsAnswer(m.id, r.total);
   openDialog(dlgHead(`📨 ${m.client}の評価`) + `
     <div class="eval${r.accepted ? '' : ' ng'}">
       <div class="estars" role="img" aria-label="星 ${r.stars} つ（3つ中）">${starText(r.stars)}</div>
       <div class="etotal"><b>${r.total}</b> / 100 点</div>
       ${better && prev ? '<div class="newbest">🏅 自己ベスト更新！</div>' : ''}
+      ${crown ? `<div class="newbest crown">👑 回答例ごえ！（回答例は ${target} 点）</div>` : ''}
       ${justOpened ? '<div class="newbest">🔓 チャレンジ（Lv6〜10）に挑戦できるようになりました！</div>' : ''}
     </div>
     <div class="voice"><span class="ic" aria-hidden="true">${m.icon}</span><div class="bubble">${r.comments.map(c => `<p>${c}</p>`).join('')}</div></div>
-    ${r.accepted ? `<div class="erows">
-      ${row('🛡 安全', `安全率 ${mt.sf >= 99 ? '99 以上' : mt.sf.toFixed(1)} 倍（限界 約 ${mt.limitT >= 200 ? '200 t 以上' : mt.limitT.toFixed(1) + ' t'}）`, 'safety')}
-      ${row('💰 コスト', `${mt.cost.toFixed(1)} 万円 ／ 予算 ${mt.budget} 万円`, 'cost')}
-      ${row('⏳ 耐用年数', `約 ${Math.round(mt.life)} 年 ／ 希望 ${mt.want} 年`, 'life')}
-    </div>` : ''}
+    ${r.accepted ? scoreRows(m, r) : ''}
     <p class="muted">※点数・安全率・耐用年数は授業用のかんたんな目安です。実際の橋の安全や寿命を保証するものではありません。</p>
-    <div class="btnrow"><button data-act="close">🔧 直して再提出</button>
+    ${r.accepted && !crown ? `<p class="ansgoal">💡 回答例（${target} 点）が見られます。${target + 1} 点以上で「👑 回答例ごえ」！</p>` : ''}
+    <div class="btnrow"><button data-act="close">🔧 直して再提出</button>${answerButton(m)}
       ${next ? `<button class="primary" data-act="pick" data-arg="${next.id}">➡ 次の依頼へ（Lv${next.level}）</button>` : ''}
       <button data-act="list">📋 依頼一覧</button></div>`);
 }
@@ -1122,6 +1209,10 @@ function bindMission() {
     if (act === 'close') closeDialog();
     else if (act === 'list') showMissionList();
     else if (act === 'submit') showEvaluation();
+    else if (act === 'answer') showAnswer();
+    else if (act === 'answer-run') runAnswer();
+    else if (act === 'teacher') showTeacher();
+    else if (act === 'teacher-off') { state.teacher = false; showMissionList(); }
     else if (act === 'free') { if (switchTo('free')) closeDialog(); }
     else if (act === 'pick') {
       const id = b.dataset.arg;

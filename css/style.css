@@ -273,6 +273,21 @@ body.mission .condbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .escore { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .escore small { color: var(--muted); font-weight: 500; }
 
+/* 回答例・先生用 */
+.anslead { margin: 6px 0; font-size: 14px; }
+.anstotal { font-size: 22px; }
+canvas.anscanvas { display: block; width: 100%; height: auto; min-height: 0; aspect-ratio: 29 / 17; border: 1px solid var(--line); border-radius: 12px; cursor: default; touch-action: auto; }
+.ansbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
+.ansmats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 700; }
+.ansmats i { display: inline-block; width: 14px; height: 5px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.ansgoal { background: #fef3c7; color: #78350f; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 12px 0 0; }
+.muted.right { text-align: right; }
+.teacherrow { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
+.teacherrow .on { color: #92400e; font-weight: 700; }
+.teacherrow button { font-size: 12px; padding: 5px 10px; }
+.teacherform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.teacherform input { flex: 1; min-width: 120px; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; }
+
 /* ---------- レスポンシブ ---------- */
 @media (max-width: 1280px) {
   .condbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }

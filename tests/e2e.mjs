@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright-core';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +48,7 @@ async function test(name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
+const TEST_CODE = 'test-code';
 const browser = await chromium.launch({ executablePath: findChrome() });
 
 // テストの道具（axe の注入・待機）は CSP に止められるので、操作のテストは bypassCSP で行う。
@@ -58,6 +60,11 @@ async function open(opts, enforceCsp = false, keepList = false) {
   page.on('pageerror', e => page.errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') page.errors.push(m.text()); });
   page.on('dialog', d => d.accept());
+  // 先生用コードの本物はソースに書かない。テストではテスト用のコードの値に差しかえて配る
+  await page.route('**/js/answers.js', async route => {
+    const res = await route.fetch(), src = await res.text();
+    await route.fulfill({ response: res, body: src.replace(/TEACHER_HASH = '[0-9a-f]{64}'/, `TEACHER_HASH = '${createHash('sha256').update(TEST_CODE).digest('hex')}'`) });
+  });
   await page.goto(BASE);
   await page.waitForSelector('#bridgeCanvas');
   await page.waitForTimeout(300);
@@ -345,6 +352,47 @@ console.log('■ PC（1440×900・マウス）');
     assert(v.length === 0, '評価画面のアクセシビリティ: ' + v.join('\n        '));
     await page.click('#dlg [data-act=list]');
     assert((await text(page, '#dlg [data-arg=park]')).includes('点'), '自己ベストが一覧に出ない');
+    await page.click('#dlg .dlg-head [data-act=close]');
+  });
+  await test('回答例：★1以上をとった依頼だけ見られる。走らせても、自分の設計は変わらない', async () => {
+    if (await page.locator('#resetBtn').isVisible()) await page.click('#resetBtn');
+    await page.click('#missionBtn');
+    assert(await page.locator('#dlg [data-arg=park] [aria-label="回答例ごえ"]').count() === 1, '回答例をこえたのに👑が出ない: ' + await text(page, '#dlg [data-arg=park]'));
+    await page.click('#dlg [data-arg=farm]');
+    assert(await page.locator('#dlg [data-act=answer]').count() === 0, '未提出の依頼の回答例が見えてしまう');
+    await page.click('#dlg .primary');
+    await page.click('#missionBtn'); await page.click('#dlg [data-arg=park]');
+    const before = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('bridge-lab-v2')).design));
+    await page.click('#dlg [data-act=answer]');
+    const t = await text(page, '#dlg');
+    assert(t.includes('88 点') && t.includes('工夫') && t.includes('天然木材 11本'), t);
+    const v = await axeCheck(page);
+    assert(v.length === 0, '回答例のアクセシビリティ: ' + v.join('\n        '));
+    await page.click('#ansRun');
+    await page.waitForFunction(() => document.getElementById('ansRun').textContent.includes('もう一度'), null, { timeout: 30000 });
+    assert(await page.locator('#dlg [data-act=submit]').count() === 0, '回答例を提出できてしまう');
+    await page.click('#dlg .btnrow [data-act=close]');
+    assert(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('bridge-lab-v2')).design)) === before, '自分の設計が変わった');
+  });
+  await test('先生用コード：ちがうコードは通らず、合えば全部の依頼の回答例を見られる。終わると元にもどる', async () => {
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=teacher]');
+    await page.fill('#teacherCode', 'chigau'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('teacherMsg')?.textContent.includes('ちがいます'));
+    const v = await axeCheck(page);
+    assert(v.length === 0, '入力画面のアクセシビリティ: ' + v.join('\n        '));
+    await page.fill('#teacherCode', ' Test-Code '); await page.keyboard.press('Enter');
+    await page.waitForSelector('#dlg .teacherrow .on');
+    const ids = await page.locator('#dlg .mcard').evaluateAll(a => a.map(x => x.dataset.arg));
+    assert(ids.length === 10, '依頼が10個見えない: ' + ids.length);
+    for (const id of ids) {
+      if (id !== ids[0]) await page.click('#missionBtn');
+      await page.click(`#dlg [data-arg=${id}]`);
+      await page.click('#dlg [data-act=answer]');
+      assert(/8[5-9] 点|90 点/.test(await text(page, '#dlg .anstotal')), id + ' の点数: ' + await text(page, '#dlg .anstotal'));
+      await page.click('#dlg .btnrow [data-act=close]');
+    }
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=teacher-off]');
+    assert(await page.locator('#dlg .locked').isVisible(), '終わってもチャレンジが開いたまま');
     await page.click('#dlg .dlg-head [data-act=close]');
   });
   await test('依頼：渡れない橋は提出できない', async () => {
