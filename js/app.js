@@ -38,6 +38,7 @@ const state = {
   history: [],
   recorded: false,
   inspect: null,
+  adv: false, // 詳細設定を開いているか
 };
 
 // ---------------- 保存・読み込み（この端末のブラウザ内だけ） ----------------
@@ -66,7 +67,7 @@ function buildUI() {
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
   $('vehicleSelect').innerHTML = VEHICLES.map((v, i) => `<option value="${i}">${v.name}（${v.t} t）</option>`).join('');
-  $('presetSelect').innerHTML = '<option value="">🏛 構造サンプルを選ぶ…</option>' +
+  $('presetSelect').innerHTML = '<option value="">サンプルを選ぶ…</option>' +
     PRESETS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
   $('spanSelect').innerHTML = SPANS.map(s => `<option value="${s}">谷の幅 ${s} m</option>`).join('');
 }
@@ -744,7 +745,23 @@ function toast(msg, action) {
   toast.timer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
 }
 
+// ---------------- 詳細設定（しまってあるボタンの表示・非表示） ----------------
+const ADV_KEY = 'bridge-lab-adv';
+const ADV_TOOLS = ['line', 'select'];
+function setAdvanced(on) {
+  state.adv = on;
+  document.body.classList.toggle('show-adv', on);
+  const b = $('advBtn');
+  b.setAttribute('aria-expanded', on);
+  b.textContent = on ? '⚙ 詳細設定 ▲' : '⚙ 詳細設定 ▼';
+  try { localStorage.setItem(ADV_KEY, on ? '1' : '0'); } catch { /* 保存できなくても動く */ }
+  // しまったツールを選んだままにしない
+  if (!on && ADV_TOOLS.includes(state.tool)) setTool('free');
+}
+
 function setTool(tool) {
+  // キーボードで直線・選択を選んだときは、ボタンが見えるように詳細設定を開く
+  if (ADV_TOOLS.includes(tool) && !state.adv) setAdvanced(true);
   state.tool = tool; state.pending = null; state.hover = null;
   updateButtons(); updateHint(); requestDraw();
 }
@@ -778,6 +795,7 @@ function bind() {
     }
     save(); updateButtons();
   });
+  $('advBtn').addEventListener('click', () => setAdvanced(!state.adv));
   $('roadToggle').addEventListener('change', e => { state.road = e.target.checked; });
   $('snapToggle').addEventListener('change', e => { state.snap = e.target.checked; });
   $('undoBtn').addEventListener('click', undo);
@@ -873,6 +891,7 @@ load();
 buildUI();
 $('spanSelect').value = state.design.span;
 bind();
+{ let open = false; try { open = localStorage.getItem(ADV_KEY) === '1'; } catch { /* 読めなければ閉じたまま */ } setAdvanced(open); }
 renderer.resize(state.design.span);
 refreshCheck();
 updateAll();

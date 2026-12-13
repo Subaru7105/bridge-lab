@@ -36,19 +36,19 @@
 <div class="toolbar">
   <div class="seg" role="group" aria-label="設計ツール">
     <button class="tool active" data-tool="free" title="なぞった線が部材になる (F)">✏️ 手描き</button>
-    <button class="tool" data-tool="line" title="ドラッグでまっすぐな部材を1本引く (L)">📏 直線</button>
-    <button class="tool" data-tool="select" title="節点を動かす・部材を選ぶ (S)">↖ 選択・移動</button>
+    <button class="tool adv" data-tool="line" title="ドラッグでまっすぐな部材を1本引く (L)">📏 直線</button>
+    <button class="tool adv" data-tool="select" title="節点を動かす・部材を選ぶ (S)">↖ 選択・移動</button>
     <button class="tool" data-tool="erase" title="クリックまたはなぞって消す (E)">⌫ 消去</button>
   </div>
   <label class="check"><input type="checkbox" id="roadToggle" checked> 🛣 道路面として描く</label>
   <div class="seg">
     <button id="undoBtn" title="元に戻す (Ctrl+Z)">↩ 戻る</button>
-    <button id="redoBtn" title="やり直し (Ctrl+Y)" aria-label="やり直し">↪</button>
-    <button id="clearBtn" class="danger" title="部材をすべて消す">🗑 全消去</button>
+    <button id="redoBtn" class="adv" title="やり直し (Ctrl+Y)" aria-label="やり直し">↪</button>
+    <button id="clearBtn" class="danger adv" title="部材をすべて消す">🗑 全消去</button>
   </div>
   <div class="matbar" role="radiogroup" aria-label="材料選択" id="matbar"></div>
   <div class="toolbar-right">
-    <select id="presetSelect" aria-label="構造サンプル"></select>
+    <button id="advBtn" class="advbtn" aria-expanded="false" aria-controls="condbar">⚙ 詳細設定 ▼</button>
   </div>
 </div>
 <div class="matinfo" id="matinfo"></div>
@@ -79,7 +79,7 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
 
-  <section class="condbar" aria-label="試験の条件">
+  <section class="condbar adv" id="condbar" aria-label="試験の条件（詳細設定）">
     <div class="cond">
       <div class="labelrow"><label for="weight">🚗 車の重さ</label><output id="weightOut">1 t</output></div>
       <input id="weight" type="range" min="1" max="30" step="0.5" value="1">
@@ -96,6 +96,10 @@
     <div class="cond">
       <div class="labelrow"><label for="speed">⏩ 走行スピード</label><output id="speedOut">ふつう</output></div>
       <input id="speed" type="range" min="1" max="4" step="1" value="2">
+    </div>
+    <div class="cond">
+      <label for="presetSelect" class="labelrow">🏛 構造サンプル</label>
+      <select id="presetSelect"></select>
     </div>
     <div class="cond">
       <label for="spanSelect" class="labelrow">🏞 谷の幅</label>
@@ -137,9 +141,10 @@
       <h2>使い方とヒント</h2>
       <ol class="howto">
         <li><b>✏️ 手描き</b>：なぞった線が、約2 mごとに区切られて部材になります。赤い丸（支点）や点の近くで始める・終えると、自動でつながります。</li>
-        <li><b>📏 直線</b>：ドラッグでまっすぐな部材を1本引きます。クリックだけなら点を置き、続けてクリックすると線でつながります。</li>
+        <li><b>📏 直線</b>（⚙ 詳細設定の中）：ドラッグでまっすぐな部材を1本引きます。クリックだけなら点を置き、続けてクリックすると線でつながります。</li>
         <li>車が通る部分は <b>「🛣 道路面として描く」</b> をオンにして描きます。</li>
         <li><b>▶ テスト走行</b> で車を走らせ、どこに力が集中するか観察します。</li>
+        <li><b>⚙ 詳細設定</b> を開くと、雨・風・谷の幅・構造サンプル・選択・移動などが使えます。</li>
       </ol>
       <ul class="tips">
         <li>線だけ・四角形だけでは形が崩れます。三角形を組み合わせよう。</li>

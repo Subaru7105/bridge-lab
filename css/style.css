@@ -71,15 +71,17 @@ select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; b
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 
 /* ---------- ツールバー ---------- */
+/* 詳細設定：初めは使う人の少ないボタンをしまい、「⚙ 詳細設定」で出す */
+body:not(.show-adv) .adv { display: none !important; }
+.advbtn[aria-expanded="true"] { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
 /* 選択肢は幅を取りすぎないようにする */
-#presetSelect { max-width: 230px; }
 .toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line);
 }
 .toolbar-right { margin-left: auto; display: flex; gap: 6px; }
 .matbar { display: inline-flex; gap: 3px; align-items: center; background: #f1f5f9; padding: 3px; border-radius: 11px; }
-.matlabel { font-size: 11px; font-weight: 700; color: #475569; padding: 0 4px 0 6px; }
+.matlabel { white-space: nowrap; font-size: 11px; font-weight: 700; color: #475569; padding: 0 4px 0 6px; }
 .matbtn { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: transparent; }
 .matbtn .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .matbtn.active { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 2px rgba(245,158,11,.2); }
@@ -145,13 +147,14 @@ canvas { display: block; width: 100%; height: max(420px, calc(100vh - 248px)); t
 
 /* ---------- 試験条件のバー ---------- */
 .condbar {
-  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px 18px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) repeat(5, minmax(0, 1fr)); gap: 8px 18px; align-items: start;
   padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line);
 }
 .cond { min-width: 0; }
 .cond select { width: 100%; }
 .cond.checks { display: flex; flex-direction: column; gap: 0; }
 .cond.checks .check.plain { padding: 1px 0; }
+.labelrow label { white-space: nowrap; }
 .labelrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: #334155; margin-bottom: 2px; font-weight: 650; }
 output { font-variant-numeric: tabular-nums; font-weight: 800; color: var(--ink); white-space: nowrap; }
 input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; margin: 0; }
@@ -218,9 +221,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; marg
   .runbox .primary { padding: 10px 14px; }
   .stat { padding: 4px 9px; min-width: 70px; }
   .stat b { font-size: 14px; }
-  /* ツールバーは横スクロールの1行にする */
-  .toolbar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 10px; gap: 6px; scrollbar-width: thin; }
-  .toolbar > * { flex: none; }
+  /* ボタンを減らしたので、横スクロールせずに折り返して全部見せる */
+  .toolbar { padding: 6px 10px; gap: 6px; }
+  .toolbar-right { margin-left: auto; }
+  .matbar { flex-wrap: wrap; }
   .seg button, .check, .matbtn { padding: 6px 9px; font-size: 12px; }
   .matinfo { padding: 5px 10px; }
   .matinfo .spec { display: none; }
