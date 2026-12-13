@@ -1,11 +1,12 @@
 // 画面操作（UI）と各モジュールのつなぎ
-import { MATERIALS, MATERIAL_KEYS, VEHICLES, SPANS, memberProps } from './data.js';
+import { MATERIALS, MATERIAL_KEYS, VEHICLES, SPANS, MISSIONS, memberProps } from './data.js';
 import {
   presetDesign, emptyDesign, cloneDesign, getNode, addNode, addMember, canAddMember, removeMember, removeNode,
   isValidPosition, designStats, roadCoverage, memberLength, PRESETS, MAX_MEMBER_LENGTH,
 } from './model.js';
 import { Simulation, staticCheck, estimateLimit, BREAK_LABEL } from './sim.js';
 import { Renderer } from './render.js';
+import { getMission, missionVehicle, missionCond, evaluateSubmission } from './mission.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('bridgeCanvas');
@@ -39,13 +40,21 @@ const state = {
   recorded: false,
   inspect: null,
   adv: false, // 詳細設定を開いているか
+  mode: 'free',      // 'free'（フリー設計）か 'mission'（依頼）
+  missionId: null,
+  designs: {},       // 依頼ごと（とフリー設計）の設計。切りかえても消えない
+  progress: {},      // 依頼ごとの自己ベスト { best, stars }
+  freeCond: null,    // 依頼に入る前のフリー設計の条件
+  firstRun: true,    // 初めて開いたときは依頼の一覧を出す
 };
 
 // ---------------- 保存・読み込み（この端末のブラウザ内だけ） ----------------
 function save() {
   try {
+    state.designs[modeKey()] = state.design;
     localStorage.setItem(STORE_KEY, JSON.stringify({
       design: state.design, mat: state.mat, history: state.history,
+      mode: state.mode, missionId: state.missionId, designs: state.designs, progress: state.progress, freeCond: state.freeCond,
     }));
   } catch { /* 保存できない環境では何もしない */ }
 }
@@ -57,6 +66,18 @@ function load() {
     if (data.design?.nodes && data.design?.members && SPANS.includes(data.design.span)) state.design = data.design;
     if (MATERIALS[data.mat]) state.mat = data.mat;
     if (Array.isArray(data.history)) state.history = data.history.slice(-20);
+    state.firstRun = !('mode' in data); // 依頼モードができる前のデータなら、一覧を一度見せる
+    const okDesign = x => x?.nodes && x?.members && SPANS.includes(x.span);
+    if (data.designs && typeof data.designs === 'object') for (const [k, v] of Object.entries(data.designs)) if (okDesign(v)) state.designs[k] = v;
+    if (data.progress && typeof data.progress === 'object') state.progress = data.progress;
+    if (data.freeCond?.cond) state.freeCond = data.freeCond;
+    const m = data.mode === 'mission' ? getMission(data.missionId) : null;
+    if (m) {
+      state.mode = 'mission'; state.missionId = m.id;
+      applyMissionCond(m);
+      const md = state.designs[m.id];
+      state.design = md && md.span === m.span ? md : emptyDesign(m.span);
+    }
   } catch { /* 壊れたデータは無視 */ }
 }
 
@@ -443,6 +464,7 @@ function recordHistory() {
   if (state.history.length > 20) state.history.shift();
   save();
   renderHistory();
+  if (currentMission()) showSubmitPrompt();
 }
 
 // ---------------- 表示の更新 ----------------
@@ -461,6 +483,7 @@ function updateAll() {
 
 function updateStats() {
   const st = designStats(state.design);
+  renderBrief(st);
   $('statMass').textContent = Math.round(st.mass).toLocaleString();
   $('statCost').textContent = st.cost.toFixed(1);
   $('statCount').textContent = st.count;
@@ -533,7 +556,7 @@ function updateResult() {
 
   if (sim.phase === 'idle') {
     const c = state.check;
-    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。上の「構造サンプル」から形を選ぶこともできます。');
+    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。「⚙ 詳細設定」の「構造サンプル」から形を選ぶこともできます。');
     if (!c.res.ok) {
       return set('unstable', `<h3>⚠ 構造が不安定です</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。
         ${c.res.nodeId ? '<b>紫の点線の節点</b>のまわりが動いてしまいます。' : ''}
@@ -796,6 +819,7 @@ function bind() {
     save(); updateButtons();
   });
   $('advBtn').addEventListener('click', () => setAdvanced(!state.adv));
+  bindMission();
   $('roadToggle').addEventListener('change', e => { state.road = e.target.checked; });
   $('snapToggle').addEventListener('change', e => { state.snap = e.target.checked; });
   $('undoBtn').addEventListener('click', undo);
@@ -872,7 +896,7 @@ function bind() {
   $('resetBtn').addEventListener('click', backToDesign);
 
   window.addEventListener('keydown', e => {
-    if (e.target.closest('input, select, textarea')) return;
+    if (e.target.closest('input, select, textarea') || $('dlg').open) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); }
@@ -886,13 +910,197 @@ function bind() {
   ro.observe($('canvaswrap'));
 }
 
+// ---------------- 依頼（ミッション） ----------------
+function modeKey() { return state.mode === 'mission' ? state.missionId : 'free'; }
+function currentMission() { return state.mode === 'mission' ? getMission(state.missionId) : null; }
+const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+
+/** 依頼書の条件（車・雨・風）を当てはめる。座屈は必ず考える */
+function applyMissionCond(m) {
+  const v = missionVehicle(m);
+  state.vehicle = v; state.weightT = v.t;
+  Object.assign(state.cond, missionCond(m));
+  state.buckling = true;
+}
+
+/** 条件の入力欄を state に合わせる */
+function syncCondUI() {
+  $('vehicleSelect').value = VEHICLES.indexOf(state.vehicle);
+  $('weight').value = state.weightT; $('weightOut').textContent = `${state.weightT} t`;
+  $('rain').value = state.cond.rain; $('rainOut').textContent = `${state.cond.rain.toFixed(1)} kN/m`;
+  $('wind').value = state.cond.wind; $('windOut').textContent = `${state.cond.wind} kN`;
+  document.querySelectorAll('.windDir').forEach(x => x.classList.toggle('active', x.dataset.dir === state.cond.windDir));
+  $('bucklingToggle').checked = state.buckling;
+  $('spanSelect').value = state.design.span;
+}
+
+function applyMode() {
+  const m = currentMission();
+  document.body.classList.toggle('mission', !!m);
+  $('missionBtn').textContent = m ? `📋 Lv${m.level} ${m.title}` : '📋 依頼を選ぶ';
+  renderBrief();
+}
+
+/** 依頼とフリー設計を切りかえる。設計は依頼ごとに残しておく */
+function switchTo(mode, missionId) {
+  if (sim.active) { toast('試験中は切りかえられません。「↺ 設計にもどる」を押してください。'); return false; }
+  sim.reset();
+  state.designs[modeKey()] = state.design;
+  if (state.mode === 'free') state.freeCond = { cond: { ...state.cond }, vehicle: VEHICLES.indexOf(state.vehicle), weightT: state.weightT, buckling: state.buckling };
+  state.mode = mode; state.missionId = mode === 'mission' ? missionId : null;
+  let d;
+  if (mode === 'mission') {
+    const m = getMission(missionId);
+    applyMissionCond(m);
+    const saved = state.designs[missionId];
+    d = saved && saved.span === m.span ? saved : emptyDesign(m.span);
+  } else {
+    const f = state.freeCond;
+    if (f) { Object.assign(state.cond, f.cond); state.vehicle = VEHICLES[f.vehicle] || VEHICLES[0]; state.weightT = f.weightT; state.buckling = f.buckling; }
+    d = state.designs.free || presetDesign('warren', 20, state.mat);
+  }
+  state.undo = []; state.redo = [];
+  setDesign(d);
+  syncCondUI(); applyMode();
+  return true;
+}
+
+/** 道具バーの下の「依頼書」の帯 */
+function renderBrief(st = designStats(state.design)) {
+  const el = $('brief');
+  const m = currentMission();
+  el.hidden = !m;
+  if (!m) { el.innerHTML = ''; return; }
+  const v = missionVehicle(m);
+  const over = st.cost > m.budget;
+  el.innerHTML = `<span class="who"><span aria-hidden="true">${m.icon}</span> <b>Lv${m.level}</b> ${m.client}「${m.title}」</span>
+    <span class="chips"><span>🏞 谷 ${m.span} m</span><span>🚗 ${v.name} ${v.t} t</span>${m.rain ? '<span>🌧 雨</span>' : ''}${m.wind ? '<span>🌬 横風</span>' : ''}
+    <span class="${over ? 'over' : ''}">💰 ${st.cost.toFixed(1)} / ${m.budget} 万円${over ? '（予算オーバー）' : ''}</span><span>⏳ 希望 ${m.life} 年</span></span>
+    <button id="briefOpen" class="subtle">📄 依頼書を読む</button>`;
+}
+
+const dlg = $('dlg');
+function openDialog(html) {
+  $('dlgBody').innerHTML = html;
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('.primary, button:not(.iconbtn)')?.focus();
+}
+function closeDialog() { if (dlg.open) dlg.close(); }
+const dlgHead = title => `<div class="dlg-head"><h2 id="dlgTitle">${title}</h2><button class="iconbtn" data-act="close" aria-label="とじる">✕</button></div>`;
+
+function showMissionList() {
+  openDialog(dlgHead('📋 依頼を選ぶ') + `<p class="muted">依頼主の希望に合わせて橋を設計し、テスト走行で渡れたら提出しよう。</p>
+    <div class="mlist">${MISSIONS.map(m => {
+      const v = missionVehicle(m), p = state.progress[m.id];
+      const cur = state.mode === 'mission' && state.missionId === m.id;
+      return `<button class="mcard${cur ? ' current' : ''}" data-act="pick" data-arg="${m.id}">
+        <span class="lv">Lv${m.level}</span><span class="ic" aria-hidden="true">${m.icon}</span>
+        <span class="t"><b>${m.title}</b><small>${m.client}・谷 ${m.span} m・${v.name}</small></span>
+        <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${p.best}点` : '未提出'}</span></button>`;
+    }).join('')}</div>
+    <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>`);
+}
+
+function showBrief() {
+  const m = currentMission(); if (!m) return;
+  const v = missionVehicle(m), w = m.weights;
+  const weather = m.rain && m.wind ? '雨が多く、横風も吹く' : m.rain ? '雨が多い' : m.wind ? '横風が吹く' : 'おだやか';
+  openDialog(dlgHead(`📄 依頼書（Lv${m.level}）`) + `<div class="letter">
+    <div class="from"><span class="ic" aria-hidden="true">${m.icon}</span><b>${m.client}</b> より</div>
+    <p class="req">「${m.request}」</p>
+    <table class="specs"><tbody>
+      <tr><th>谷の幅</th><td>${m.span} m</td></tr>
+      <tr><th>通る車</th><td>${v.name}（${v.t} t）</td></tr>
+      <tr><th>天気</th><td>${weather}</td></tr>
+      <tr><th>予算</th><td>${m.budget} 万円まで（こえると受け取ってもらえない）</td></tr>
+      <tr><th>希望の耐用年数</th><td>${m.life} 年以上</td></tr>
+    </tbody></table>
+    <div class="weights">この依頼主が大事にすること（配点）：<span>🛡 安全 ${w.safety}</span><span>💰 コスト ${w.cost}</span><span>⏳ 耐用年数 ${w.life}</span></div>
+  </div>
+  <p class="muted">テスト走行で車が渡りきれたら、依頼主に提出できます。何度でも試してから提出してかまいません。</p>
+  <div class="btnrow"><button class="primary" data-act="close">✏️ 設計をはじめる</button></div>`);
+}
+
+/** テスト走行が終わったら、提出するか選んでもらう */
+function showSubmitPrompt() {
+  const m = currentMission();
+  const crossed = sim.outcome === 'success' || sim.outcome === 'damaged';
+  const st = designStats(state.design);
+  if (!crossed) {
+    openDialog(dlgHead('🏁 テスト走行の結果') + `<p><b>${OUTCOME[sim.outcome]?.[0] || '失敗'}</b>。渡れない橋は依頼主に提出できません。</p>
+      <p class="muted">画面の下の「試験の結果」に、どこが壊れたかと直し方のヒントがあります。</p>
+      <div class="btnrow"><button class="primary" data-act="close">🔧 直す</button></div>`);
+    return;
+  }
+  const over = st.cost > m.budget;
+  openDialog(dlgHead('🏁 テスト走行の結果') + `<p>${sim.outcome === 'success' ? '🎉 <b>車が渡りきりました！</b>' : `⚠ <b>渡れたけれど、部材が ${sim.broken.size} 本壊れました。</b>`}</p>
+    <ul class="mini"><li>コスト ${st.cost.toFixed(1)} 万円（予算 ${m.budget} 万円${over ? '<b class="ngtext">をこえています</b>' : '以内'}）</li>
+    <li>最大負荷率 ${(sim.maxRatio * 100).toFixed(0)}%</li></ul>
+    <p>この橋を${m.client}に提出しますか？</p>
+    <div class="btnrow"><button class="primary" data-act="submit">📨 依頼主に提出する</button><button data-act="close">🔧 もう少し直す</button></div>`);
+}
+
+/** 依頼主の評価（点数・星・コメント） */
+function showEvaluation() {
+  const m = currentMission(); if (!m) return;
+  const r = evaluateSubmission(state.design, m, sim.outcome, { buckling: true });
+  const prev = state.progress[m.id];
+  const better = r.accepted && (!prev || r.total > prev.best);
+  if (better) { state.progress[m.id] = { best: r.total, stars: r.stars }; save(); }
+  const mt = r.metrics, w = m.weights;
+  const row = (label, detail, key) => {
+    const pct = Math.round(100 * r.scores[key] / w[key]);
+    return `<div class="erow"><div class="elabel"><b>${label}</b><span>${detail}</span></div>
+      <div class="ebar" role="img" aria-label="${label} ${r.scores[key]}点（${w[key]}点中）"><i style="width:${pct}%"></i></div><div class="escore">${r.scores[key]}<small> / ${w[key]}</small></div></div>`;
+  };
+  const next = MISSIONS[MISSIONS.indexOf(m) + 1];
+  openDialog(dlgHead(`📨 ${m.client}の評価`) + `
+    <div class="eval${r.accepted ? '' : ' ng'}">
+      <div class="estars" role="img" aria-label="星 ${r.stars} つ（3つ中）">${starText(r.stars)}</div>
+      <div class="etotal"><b>${r.total}</b> / 100 点</div>
+      ${better && prev ? '<div class="newbest">🏅 自己ベスト更新！</div>' : ''}
+    </div>
+    <div class="voice"><span class="ic" aria-hidden="true">${m.icon}</span><div class="bubble">${r.comments.map(c => `<p>${c}</p>`).join('')}</div></div>
+    ${r.accepted ? `<div class="erows">
+      ${row('🛡 安全', `安全率 ${mt.sf >= 99 ? '99 以上' : mt.sf.toFixed(1)} 倍（限界 約 ${mt.limitT >= 200 ? '200 t 以上' : mt.limitT.toFixed(1) + ' t'}）`, 'safety')}
+      ${row('💰 コスト', `${mt.cost.toFixed(1)} 万円 ／ 予算 ${mt.budget} 万円`, 'cost')}
+      ${row('⏳ 耐用年数', `約 ${Math.round(mt.life)} 年 ／ 希望 ${mt.want} 年`, 'life')}
+    </div>` : ''}
+    <p class="muted">※点数・安全率・耐用年数は授業用のかんたんな目安です。実際の橋の安全や寿命を保証するものではありません。</p>
+    <div class="btnrow"><button data-act="close">🔧 直して再提出</button>
+      ${next ? `<button class="primary" data-act="pick" data-arg="${next.id}">➡ 次の依頼へ（Lv${next.level}）</button>` : ''}
+      <button data-act="list">📋 依頼一覧</button></div>`);
+}
+
+function bindMission() {
+  $('missionBtn').addEventListener('click', showMissionList);
+  $('brief').addEventListener('click', e => { if (e.target.closest('#briefOpen')) showBrief(); });
+  dlg.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b) { if (e.target === dlg) closeDialog(); return; } // 外側（背景）を押したら閉じる
+    const act = b.dataset.act;
+    if (act === 'close') closeDialog();
+    else if (act === 'list') showMissionList();
+    else if (act === 'submit') showEvaluation();
+    else if (act === 'free') { if (switchTo('free')) closeDialog(); }
+    else if (act === 'pick') {
+      const id = b.dataset.arg;
+      if (state.mode === 'mission' && state.missionId === id) { showBrief(); return; }
+      if (switchTo('mission', id)) showBrief();
+    }
+  });
+}
+
 // ---------------- 起動 ----------------
 load();
 buildUI();
 $('spanSelect').value = state.design.span;
 bind();
 { let open = false; try { open = localStorage.getItem(ADV_KEY) === '1'; } catch { /* 読めなければ閉じたまま */ } setAdvanced(open); }
+syncCondUI();
+applyMode();
 renderer.resize(state.design.span);
 refreshCheck();
 updateAll();
 requestAnimationFrame(frame);
+if (state.firstRun) showMissionList();

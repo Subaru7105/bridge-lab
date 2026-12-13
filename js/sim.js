@@ -26,41 +26,71 @@ export function staticCheck(d, cond, opts) {
 }
 
 /**
- * 限界重量の推定：車をいろいろな位置に置き、最初にどれかの部材が許容値に達する車両重量を求める。
- * （構造は線形なので、自重などの荷重と1tあたりの車両荷重を重ね合わせて計算できる）
+ * 車をいろいろな位置に置いた荷重ケースをまとめて解く（重ね合わせ用）。
+ * 戻り値: { ok, st, xs, r0（自重・雨・風だけの結果）, units（1tあたりの車両荷重の結果の配列） }
  */
-export function estimateLimit(d, cond, vehicle, opts) {
+function vehicleCases(d, cond, vehicle, opts) {
   const st = structureOf(d);
   const dead = buildLoads(d, st.members, cond, []);
   const xs = [];
   for (let x = -vehicle.wb / 2 + 0.05; x <= d.span + vehicle.wb / 2 - 0.05; x += 0.25) xs.push(x);
-  const units = [];
+  const loads = [];
   for (const x of xs) {
     const u = unitVehicleLoads(d, vehicle, x);
     if (u.gap) return { ok: false, reason: 'gap' };
-    units.push(u.F);
+    loads.push(u.F);
   }
-  const res = analyzeCases(st, [dead, ...units], opts);
-  if (!Array.isArray(res)) return { ok: false, reason: 'unstable' };
-  if (res.some(r => !r.ok)) return { ok: false, reason: 'unstable' };
-  const r0 = res[0];
+  const res = analyzeCases(st, [dead, ...loads], opts);
+  if (!Array.isArray(res) || res.some(r => !r.ok)) return { ok: false, reason: 'unstable' };
+  return { ok: true, st, xs, r0: res[0], units: res.slice(1) };
+}
+
+/** 部材の許容値（引張・圧縮）。座屈を考えるときは圧縮側に座屈荷重も入れる */
+function capsOf(m, L, opts) {
+  const p = memberProps(m.mat, L);
+  return { capT: p.capTension, capC: opts.buckling !== false ? Math.min(p.capCrush, p.capBuckle) : p.capCrush };
+}
+
+/**
+ * 限界重量の推定：車をいろいろな位置に置き、最初にどれかの部材が許容値に達する車両重量を求める。
+ * （構造は線形なので、自重などの荷重と1tあたりの車両荷重を重ね合わせて計算できる）
+ */
+export function estimateLimit(d, cond, vehicle, opts) {
+  const c = vehicleCases(d, cond, vehicle, opts);
+  if (!c.ok) return { ok: false, reason: c.reason };
   let best = { t: Infinity, memberId: null, x: null, mode: null };
-  for (const m of st.members) {
-    const L = r0.members.get(m.id).L;
-    const p = memberProps(m.mat, L);
-    const capT = p.capTension;
-    const capC = opts.buckling !== false ? Math.min(p.capCrush, p.capBuckle) : p.capCrush;
-    const N0 = r0.members.get(m.id).N;
+  for (const m of c.st.members) {
+    const { L, N: N0 } = c.r0.members.get(m.id);
+    const { capT, capC } = capsOf(m, L, opts);
     if (N0 > capT || N0 < -capC) { best = { t: 0, memberId: m.id, x: null, mode: N0 > 0 ? 'tension' : 'compress' }; continue; }
-    for (let i = 0; i < units.length; i++) {
-      const Nu = res[i + 1].members.get(m.id).N;
+    for (let i = 0; i < c.units.length; i++) {
+      const Nu = c.units[i].members.get(m.id).N;
       let W = Infinity, mode = null;
       if (Nu > 1e-12) { W = (capT - N0) / Nu; mode = 'tension'; }
       else if (Nu < -1e-12) { W = (capC + N0) / -Nu; mode = 'compress'; }
-      if (W < best.t) best = { t: W, memberId: m.id, x: xs[i], mode };
+      if (W < best.t) best = { t: W, memberId: m.id, x: c.xs[i], mode };
     }
   }
   return { ok: true, limitT: best.t, memberId: best.memberId, carX: best.x, mode: best.mode };
+}
+
+/**
+ * 重さ weightT の車が渡るあいだに、各部材が受ける一番大きな負荷率（力 ÷ 許容値）。
+ * 戻り値: { ok, ratios: Map(部材ID → 負荷率) }
+ */
+export function demandRatios(d, cond, vehicle, weightT, opts) {
+  const c = vehicleCases(d, cond, vehicle, opts);
+  if (!c.ok) return { ok: false, reason: c.reason };
+  const ratios = new Map();
+  for (const m of c.st.members) {
+    const { L, N: N0 } = c.r0.members.get(m.id);
+    const { capT, capC } = capsOf(m, L, opts);
+    const ratioOf = N => (N >= 0 ? N / capT : -N / capC);
+    let r = ratioOf(N0);
+    for (const u of c.units) r = Math.max(r, ratioOf(N0 + weightT * u.members.get(m.id).N));
+    ratios.set(m.id, r);
+  }
+  return { ok: true, ratios };
 }
 
 export class Simulation {

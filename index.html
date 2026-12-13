@@ -27,7 +27,8 @@
     <div class="stat"><span>最大変形</span><b id="statDisp">—</b><small>mm</small></div>
   </div>
   <div class="runbox">
-    <select id="vehicleSelect" aria-label="走らせる車"></select>
+    <button id="missionBtn" class="missionbtn" title="依頼を選ぶ・フリー設計に切りかえる">📋 依頼を選ぶ</button>
+    <select id="vehicleSelect" class="freeonly" aria-label="走らせる車"></select>
     <button id="startBtn" class="primary">▶ テスト走行</button>
     <button id="resetBtn" title="試験をやめて設計にもどる">↺ 設計にもどる</button>
   </div>
@@ -51,6 +52,7 @@
     <button id="advBtn" class="advbtn" aria-expanded="false" aria-controls="condbar">⚙ 詳細設定 ▼</button>
   </div>
 </div>
+<div class="brief" id="brief" hidden></div>
 <div class="matinfo" id="matinfo"></div>
 
 <main class="stage">
@@ -80,15 +82,15 @@
   </div>
 
   <section class="condbar adv" id="condbar" aria-label="試験の条件（詳細設定）">
-    <div class="cond">
+    <div class="cond freeonly">
       <div class="labelrow"><label for="weight">🚗 車の重さ</label><output id="weightOut">1 t</output></div>
       <input id="weight" type="range" min="1" max="30" step="0.5" value="1">
     </div>
-    <div class="cond">
+    <div class="cond freeonly">
       <div class="labelrow"><label for="rain" title="雨水が橋面にたまる重さ（授業用の模擬条件）">🌧 雨</label><output id="rainOut">0 kN/m</output></div>
       <input id="rain" type="range" min="0" max="4" step="0.2" value="0">
     </div>
-    <div class="cond">
+    <div class="cond freeonly">
       <div class="labelrow"><label for="wind" title="橋に横から加わる力（授業用の模擬条件）">🌬 横風</label>
         <span class="inline"><span class="seg mini" role="group" aria-label="風の向き"><button class="windDir active" data-dir="right" aria-label="右向き">右→</button><button class="windDir" data-dir="left" aria-label="左向き">←左</button></span><output id="windOut">0 kN</output></span></div>
       <input id="wind" type="range" min="0" max="30" step="1" value="0">
@@ -101,7 +103,7 @@
       <label for="presetSelect" class="labelrow">🏛 構造サンプル</label>
       <select id="presetSelect"></select>
     </div>
-    <div class="cond">
+    <div class="cond freeonly">
       <label for="spanSelect" class="labelrow">🏞 谷の幅</label>
       <select id="spanSelect"></select>
     </div>
@@ -115,7 +117,7 @@
       </select>
     </div>
     <div class="cond checks">
-      <label class="check plain"><input type="checkbox" id="bucklingToggle" checked> 座屈を考える</label>
+      <label class="check plain freeonly"><input type="checkbox" id="bucklingToggle" checked> 座屈を考える</label>
       <label class="check plain"><input type="checkbox" id="ratioToggle"> 負荷率（%）を表示</label>
       <label class="check plain"><input type="checkbox" id="snapToggle" checked> 方眼に合わせる</label>
     </div>
@@ -155,6 +157,8 @@
   </section>
   <p class="disclaimer">※このアプリは授業用の簡易モデルです。部材の引張・圧縮・座屈のみを扱い、接合部の破壊・疲労・材料のばらつき・実際の風雨の複雑な作用などは再現していません。計算結果は現実の橋の安全性を保証するものではなく、実際の設計や安全確認には使用できません。</p>
 </main>
+
+<dialog class="dlg" id="dlg" aria-labelledby="dlgTitle"><div id="dlgBody"></div></dialog>
 
 <script type="module" src="js/app.js"></script>
 </body>

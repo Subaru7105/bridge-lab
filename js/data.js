@@ -10,29 +10,31 @@ export const G = 9.81; // 重力加速度 m/s²
  * r: 断面二次半径 [m]（座屈計算に使用。I = A·r²）
  * density: 密度 [kg/m³]
  * costPerM: 1 mあたりの価格 [万円/m]
+ * life: 基本の耐用年数 [年]（授業用の目安）
+ * rainSens: 雨による耐用年数の縮みやすさ（0〜1。雨が多いと life × (1 − rainSens) まで縮む）
  */
 export const MATERIALS = {
   wood: {
     key: 'wood', name: '天然木材', color: '#a8692f',
-    E: 1.0e7, fa: 18000, A: 0.012, r: 0.0316, density: 500, costPerM: 0.5,
+    E: 1.0e7, fa: 18000, A: 0.012, r: 0.0316, density: 500, costPerM: 0.5, life: 25, rainSens: 0.4,
     stars: { strength: 1, light: 4, cheap: 5 },
     desc: '安くて軽いが、強度が低い。長い部材を押すと曲がって（座屈して）折れやすい。',
   },
   glulam: {
     key: 'glulam', name: '集成材', color: '#d9902f',
-    E: 1.2e7, fa: 24000, A: 0.015, r: 0.04, density: 550, costPerM: 0.9,
+    E: 1.2e7, fa: 24000, A: 0.015, r: 0.04, density: 550, costPerM: 0.9, life: 40, rainSens: 0.2,
     stars: { strength: 2, light: 4, cheap: 4 },
     desc: '薄い板を貼り合わせた木材。天然木材より太く丈夫で、品質のばらつきが少ない。',
   },
   steel: {
     key: 'steel', name: '鉄・鋼材', color: '#5b6b80',
-    E: 2.0e8, fa: 160000, A: 0.0045, r: 0.06, density: 7850, costPerM: 2.0,
+    E: 2.0e8, fa: 160000, A: 0.0045, r: 0.06, density: 7850, costPerM: 2.0, life: 60, rainSens: 0.25,
     stars: { strength: 4, light: 1, cheap: 3 },
     desc: 'とても強く、たわみにくい。ただし重いので、橋自身の重さも大きな負担になる。',
   },
   cfrp: {
     key: 'cfrp', name: 'カーボン(CFRP)', color: '#1e293b',
-    E: 1.0e8, fa: 400000, A: 0.003, r: 0.05, density: 1600, costPerM: 6.0,
+    E: 1.0e8, fa: 400000, A: 0.003, r: 0.05, density: 1600, costPerM: 6.0, life: 80, rainSens: 0,
     stars: { strength: 4, light: 5, cheap: 1 },
     desc: '軽くて引っぱる力に非常に強い先端材料。細いので押されると座屈しやすく、価格もとても高い。',
   },
@@ -84,3 +86,46 @@ export function terrain(span) {
 }
 
 export const SPANS = [12, 16, 20, 24];
+
+/**
+ * 依頼（レベル1〜5）。条件は依頼書で決まり、生徒は変えられない。
+ * vehicle: VEHICLES の id ／ rain [kN/m] ／ wind [kN] ／ budget [万円] ／ life: 希望の耐用年数 [年]
+ * weights: 採点の配点（安全・コスト・耐用年数。合計100）。依頼主ごとに大事にすることが違う。
+ */
+export const MISSIONS = [
+  {
+    id: 'park', level: 1, client: '公園の管理人さん', icon: '🧑‍🌾',
+    title: '公園の小川にかける橋',
+    request: '公園の小川に、管理用の軽自動車が通れる小さな橋がほしいんです。予算はそこそこあります。',
+    span: 12, vehicle: 'kei', rain: 0, wind: 0, windDir: 'right',
+    budget: 30, life: 20, weights: { safety: 40, cost: 40, life: 20 },
+  },
+  {
+    id: 'farm', level: 2, client: '農家の田中さん', icon: '👨‍🌾',
+    title: '畑へ向かう農道の橋',
+    request: '軽トラックに収穫した野菜を積んで畑と家を行き来したい。このあたりは雨が多いので、長もちする橋だとうれしいな。',
+    span: 16, vehicle: 'light', rain: 1.0, wind: 0, windDir: 'right',
+    budget: 70, life: 30, weights: { safety: 35, cost: 35, life: 30 },
+  },
+  {
+    id: 'town', level: 3, client: '町役場の土木課', icon: '🏛️',
+    title: '通学路の橋',
+    request: '子どもたちの通学路で、路線バスも通ります。何よりも安全を第一に考えてください。35年は使える橋を希望します。',
+    span: 20, vehicle: 'bus', rain: 0.5, wind: 0, windDir: 'right',
+    budget: 130, life: 35, weights: { safety: 50, cost: 20, life: 30 },
+  },
+  {
+    id: 'logistics', level: 4, client: '運送会社の社長', icon: '🚚',
+    title: 'トラックが通る近道の橋',
+    request: '大型トラックが通る近道を作りたい。谷には横風が吹きます。とにかくコストをおさえてほしい！',
+    span: 20, vehicle: 'heavy', rain: 0, wind: 10, windDir: 'right',
+    budget: 125, life: 20, weights: { safety: 30, cost: 50, life: 20 },
+  },
+  {
+    id: 'quarry', level: 5, client: '工事会社の現場監督', icon: '👷',
+    title: '石切り場のダンプ用の橋',
+    request: '満載のダンプ（30 t）が毎日通る橋です。雨も風も強い場所ですが、35年は使いたい。予算はきびしいですよ。',
+    span: 24, vehicle: 'dump', rain: 1.0, wind: 10, windDir: 'left',
+    budget: 220, life: 35, weights: { safety: 35, cost: 30, life: 35 },
+  },
+];
