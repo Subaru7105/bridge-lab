@@ -85,12 +85,16 @@ export function terrain(span) {
   };
 }
 
-export const SPANS = [12, 16, 20, 24];
+export const SPANS = [12, 16, 20, 24, 28];
 
 /**
  * 依頼（レベル1〜5）。条件は依頼書で決まり、生徒は変えられない。
  * vehicle: VEHICLES の id ／ rain [kN/m] ／ wind [kN] ／ budget [万円] ／ life: 希望の耐用年数 [年]
  * weights: 採点の配点（安全・コスト・耐用年数。合計100）。依頼主ごとに大事にすることが違う。
+ * tier: 'challenge' はチャレンジ（Lv5 で★1以上をとると挑戦できる）
+ * rules: 依頼ごとの縛り（守らないと受け取ってもらえない）
+ *   materials: 使える材料 ／ maxMass: 総重量の上限 [kg] ／ maxMembers: 部材の本数の上限
+ *   topSupportsOff: 崖の上の端の支点（L1・R1）が使えない（固定なしになる）
  */
 export const MISSIONS = [
   {
@@ -127,5 +131,45 @@ export const MISSIONS = [
     request: '満載のダンプ（30 t）が毎日通る橋です。雨も風も強い場所ですが、35年は使いたい。予算はきびしいですよ。',
     span: 24, vehicle: 'dump', rain: 1.0, wind: 10, windDir: 'left',
     budget: 220, life: 35, weights: { safety: 35, cost: 30, life: 35 },
+  },
+  // ---------- チャレンジ ----------
+  {
+    id: 'resort', level: 6, tier: 'challenge', client: '観光協会の会長', icon: '🏞️',
+    title: '観光地の木の橋',
+    request: '景色に合う「木の橋」にしたいんです。観光客を乗せたミニバンが通ります。雨の多い山あいなので、長もちさせてくださいね。',
+    span: 20, vehicle: 'van', rain: 1.0, wind: 0, windDir: 'right',
+    budget: 80, life: 30, weights: { safety: 30, cost: 30, life: 40 },
+    rules: { materials: ['wood', 'glulam'] },
+  },
+  {
+    id: 'heli', level: 7, tier: 'challenge', client: '山小屋の主人', icon: '🚁',
+    title: 'ヘリで運ぶ山奥の橋',
+    request: '道がないので、橋の材料はヘリコプターで運びます。重すぎると運べません！ 小型トラックが通れる橋をお願いします。',
+    span: 16, vehicle: 'light', rain: 0, wind: 0, windDir: 'right',
+    budget: 200, life: 30, weights: { safety: 40, cost: 30, life: 30 },
+    rules: { maxMass: 380 },
+  },
+  {
+    id: 'rush', level: 8, tier: 'challenge', client: '道路会社の工事主任', icon: '🦺',
+    title: '急ぎの工事の橋',
+    request: '大雨で流された橋の代わりを、急いでかけたい。組み立てる部材の本数をできるだけ少なくしてください。中型トラックが通ります。',
+    span: 20, vehicle: 'mid', rain: 0, wind: 0, windDir: 'right',
+    budget: 85, life: 25, weights: { safety: 35, cost: 40, life: 25 },
+    rules: { maxMembers: 13 },
+  },
+  {
+    id: 'cliff', level: 9, tier: 'challenge', client: '地質調査の研究者', icon: '🪨',
+    title: 'もろい崖にかける橋',
+    request: '崖の上の端がもろくて、そこでは橋を支えられません。崖の中腹のかたい岩（下の赤い丸）で支えてください。路線バスが通ります。',
+    span: 24, vehicle: 'bus', rain: 0, wind: 10, windDir: 'right',
+    budget: 220, life: 30, weights: { safety: 40, cost: 30, life: 30 },
+    rules: { topSupportsOff: true },
+  },
+  {
+    id: 'final', level: 10, tier: 'challenge', client: '県の建設部長', icon: '🏆',
+    title: '大きな谷の幹線道路の橋',
+    request: '県の幹線道路になる大きな橋です。満載のダンプが毎日通り、雨も風も強い。予算は限られていますが、安全で長もちする橋を。これまでの工夫をすべて使ってください！',
+    span: 28, vehicle: 'dump', rain: 1.0, wind: 15, windDir: 'left',
+    budget: 330, life: 35, weights: { safety: 35, cost: 35, life: 30 },
   },
 ];
