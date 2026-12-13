@@ -26,7 +26,11 @@ button, select, input { font: inherit; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line);
+  /* スクロールしても、数値と「テスト走行」を画面の上に残す */
+  position: sticky; top: 0; z-index: 10;
 }
+/* キーボードで移動した先が、残したヘッダーに隠れないようにする */
+html { scroll-padding-top: 120px; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brandmark { width: 40px; height: 40px; border-radius: 11px; background: var(--accent); display: grid; place-items: center; flex: none; }
 .brandname { font-weight: 800; font-size: 17px; white-space: nowrap; }
@@ -284,7 +288,8 @@ body.mission .condbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   canvas { height: max(360px, 62vh); }
 }
 @media (max-width: 760px) {
-  .topbar { padding: 8px 10px; gap: 8px; }
+  /* 画面がせまいので、ロゴの行（高さ34px＋余白）はスクロールで隠し、操作と数値だけを残す */
+  .topbar { padding: 8px 10px; gap: 8px; top: -42px; }
   .brandsub { display: none; }
   .brandname { font-size: 15px; }
   .brandmark { width: 34px; height: 34px; }
@@ -324,6 +329,17 @@ body.mission .condbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mcard .ic { display: none; }
   .erow { grid-template-columns: 1fr auto; }
   .erow .ebar { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* スマホの横向きなど、高さの低い画面：ロゴを隠してヘッダーを1段にまとめ、橋の見える範囲を広くとる */
+@media (max-height: 480px) and (max-width: 980px) {
+  .topbar { flex-wrap: nowrap; padding: 5px 10px; gap: 8px; top: 0; }
+  .brand { display: none; }
+  .stats { order: 0; flex: 1 1 0; width: auto; min-width: 0; }
+  .stat { padding: 3px 8px; }
+  .runbox { width: auto; flex: none; }
+  .runbox select { min-width: 0; max-width: 150px; }
+  .missionbtn { max-width: 170px; }
 }
 
 /* 動きを減らす設定のときは、画面の切り替え効果を止める（車の走行と崩壊は試験の内容なので残す） */

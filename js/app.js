@@ -449,6 +449,16 @@ function startOrPause() {
   state.pending = null; state.selection = null; state.recorded = false;
   sim.start(state.design, state.cond, state.vehicle, state.weightT, { buckling: state.buckling }, state.scale);
   updateAll();
+  showCanvas();
+}
+/** 下の方を見ているときに走行を始めたら、橋が見える位置まで画面を戻す */
+function showCanvas() {
+  const r = canvas.getBoundingClientRect();
+  const top = Math.max(0, document.querySelector('.topbar').getBoundingClientRect().bottom);
+  const seen = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
+  if (seen >= Math.min(r.height, innerHeight - top) * 0.7) return; // 十分見えていれば動かさない
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scrollTo({ top: Math.max(0, scrollY + r.top - top), behavior: calm ? 'auto' : 'smooth' });
 }
 function backToDesign() {
   sim.reset();

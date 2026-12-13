@@ -77,6 +77,31 @@ async function toScreen(page, span = 20) {
   const ox = (box.width - xr * s) / 2 + 4.5 * s, oy = (box.height - yr * s) / 2 + 8.5 * s;
   return (x, y) => ({ x: box.x + ox + x * s, y: box.y + oy - y * s });
 }
+/** 下までスクロールしてもテスト走行が押せて、押すと橋が見える位置に戻ることを確かめる */
+async function checkStickyHeader(page) {
+  if (await page.locator('#resetBtn').isVisible()) await page.click('#resetBtn');
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await page.waitForTimeout(100);
+  const r = await page.evaluate(() => {
+    const onTop = id => {
+      const b = document.getElementById(id).getBoundingClientRect();
+      const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return b.top >= 0 && b.bottom <= innerHeight && !!hit?.closest('.topbar');
+    };
+    return { y: scrollY, start: onTop('startBtn'), mission: onTop('missionBtn'), cost: onTop('statCost') };
+  });
+  assert(r.y > 100, '下までスクロールできていない');
+  assert(r.start && r.mission && r.cost, 'ヘッダーが残っていない: ' + JSON.stringify(r));
+  await page.click('#startBtn');
+  await page.waitForFunction(() => {
+    const c = document.getElementById('bridgeCanvas').getBoundingClientRect();
+    const top = document.querySelector('.topbar').getBoundingClientRect().bottom;
+    const seen = Math.min(c.bottom, innerHeight) - Math.max(c.top, top);
+    return seen >= Math.min(c.height, innerHeight - top) * 0.7;
+  }, null, { timeout: 5000 });
+  await waitDone(page);
+  await page.click('#resetBtn');
+}
 async function axeCheck(page) {
   // お知らせが消えていく途中（半透明）だと誤判定になるので、フェードが終わるまで待つ
   await page.waitForTimeout(400);
@@ -289,6 +314,7 @@ console.log('■ PC（1440×900・マウス）');
     assert(!(await page.locator('#selCard').isVisible()), 'ポップアップが閉じない');
     await page.click('#undoBtn');
   });
+  await test('スクロールしてもヘッダーが残り、走行を始めると橋が見える位置に戻る', () => checkStickyHeader(page));
   let freeCount = 0;
   await test('依頼を選ぶと依頼書が出て、条件が依頼どおりになる（車・谷の幅は変えられない）', async () => {
     freeCount = +(await text(page, '#statCount'));
@@ -444,6 +470,7 @@ console.log('■ スマートフォン（390×844・タッチ）');
     await page.tap('#startBtn'); await waitDone(page);
     assert((await text(page, '#result')).includes('渡りきった'), await text(page, '#result'));
   });
+  await test('スクロールしても操作と数値が残り、走行を始めると橋が見える位置に戻る', () => checkStickyHeader(page));
   await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {
     const v = await axeCheck(page);
     assert(v.length === 0, v.join('\n        '));
