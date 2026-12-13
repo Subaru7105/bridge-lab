@@ -12,7 +12,7 @@
 <header class="topbar">
   <div class="brand">
     <div class="brandmark" aria-hidden="true">
-      <svg viewBox="0 0 64 64" width="26" height="26"><path d="M6 44h52M11 44l10-16 10 16 10-16 10 16M21 28h20" stroke="white" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 64 64" width="24" height="24"><path d="M6 44h52M11 44l10-16 10 16 10-16 10 16M21 28h20" stroke="white" stroke-width="5" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>
     </div>
     <div>
       <div class="brandname">ブリッジ・ラボ <span>〜材料×構造シミュレーター〜</span></div>
@@ -26,132 +26,125 @@
     <div class="stat"><span>最大負荷率</span><b id="statRatio">—</b><small>%</small></div>
     <div class="stat"><span>最大変形</span><b id="statDisp">—</b><small>mm</small></div>
   </div>
+  <div class="runbox">
+    <select id="vehicleSelect" aria-label="走らせる車"></select>
+    <button id="startBtn" class="primary">▶ テスト走行</button>
+    <button id="resetBtn" title="試験をやめて設計にもどる">↺ 設計にもどる</button>
+  </div>
 </header>
 
-<main class="app">
-  <section class="workspace" aria-label="設計・シミュレーション画面">
-    <div class="toolbar">
-      <div class="seg" role="group" aria-label="設計ツール">
-        <button class="tool active" data-tool="draw" title="ドラッグで部材を描く／クリックで節点を置く (D)">✏️ 描く</button>
-        <button class="tool" data-tool="select" title="節点を動かす・部材を選ぶ (S)">↖ 選択・移動</button>
-        <button class="tool" data-tool="erase" title="クリックで消す (E)">⌫ 消去</button>
-      </div>
-      <label class="check"><input type="checkbox" id="roadToggle" checked> 道路面として描く</label>
-      <label class="check"><input type="checkbox" id="snapToggle" checked> 方眼に合わせる</label>
-      <div class="seg">
-        <button id="undoBtn" title="元に戻す (Ctrl+Z)">↩ 戻る</button>
-        <button id="redoBtn" title="やり直し (Ctrl+Y)">↪</button>
-        <button id="clearBtn" class="danger" title="部材をすべて消す">全消去</button>
-      </div>
-      <div class="toolbar-right">
-        <select id="presetSelect" aria-label="構造サンプル"></select>
-        <select id="spanSelect" aria-label="谷の幅"></select>
-      </div>
+<div class="toolbar">
+  <div class="seg" role="group" aria-label="設計ツール">
+    <button class="tool active" data-tool="free" title="なぞった線が部材になる (F)">✏️ 手描き</button>
+    <button class="tool" data-tool="line" title="ドラッグでまっすぐな部材を1本引く (L)">📏 直線</button>
+    <button class="tool" data-tool="select" title="節点を動かす・部材を選ぶ (S)">↖ 選択・移動</button>
+    <button class="tool" data-tool="erase" title="クリックまたはなぞって消す (E)">⌫ 消去</button>
+  </div>
+  <label class="check"><input type="checkbox" id="roadToggle" checked> 🛣 道路面として描く</label>
+  <div class="seg">
+    <button id="undoBtn" title="元に戻す (Ctrl+Z)">↩ 戻る</button>
+    <button id="redoBtn" title="やり直し (Ctrl+Y)" aria-label="やり直し">↪</button>
+    <button id="clearBtn" class="danger" title="部材をすべて消す">🗑 全消去</button>
+  </div>
+  <div class="matbar" role="radiogroup" aria-label="材料選択" id="matbar"></div>
+  <div class="toolbar-right">
+    <select id="presetSelect" aria-label="構造サンプル"></select>
+  </div>
+</div>
+<div class="matinfo" id="matinfo"></div>
+
+<main class="stage">
+  <div class="canvaswrap" id="canvaswrap">
+    <canvas id="bridgeCanvas" aria-label="橋の設計キャンバス"></canvas>
+    <span class="status" id="status">設計モード</span>
+    <div class="selpop" id="selCard" hidden>
+      <div class="selpop-head"><b>選択中</b><button id="selClose" class="iconbtn" aria-label="選択をやめる">✕</button></div>
+      <div id="selection" class="selection"></div>
     </div>
-
-    <div class="matbar" role="radiogroup" aria-label="材料選択" id="matbar"></div>
-    <div class="matinfo" id="matinfo"></div>
-
-    <div class="canvaswrap" id="canvaswrap">
-      <canvas id="bridgeCanvas" aria-label="橋の設計キャンバス"></canvas>
-      <div class="simbar">
-        <button id="startBtn" class="primary">▶ 試験スタート</button>
-        <button id="resetBtn">↺ 設計にもどる</button>
-        <span class="status" id="status">設計モード</span>
+    <div class="monitor" id="monitor">
+      <div class="monitor-title">応力（力の集中）モニター</div>
+      <div class="legend">
+        <span class="lg"><i style="background:#16a34a"></i>余裕</span>
+        <span class="lg"><i style="background:#eab308"></i>注意 50%</span>
+        <span class="lg"><i style="background:#f97316"></i>高負荷 80%</span>
+        <span class="lg"><i style="background:#dc2626"></i>超過・破断</span>
       </div>
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
-      <div class="canvas-hint" id="canvasHint"></div>
+      <div class="monitor-result" id="resultShort"></div>
     </div>
+    <div class="canvas-hint" id="canvasHint"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
 
-    <div class="legend">
-      <span class="lg"><i style="background:#16a34a"></i>50%未満 余裕あり</span>
-      <span class="lg"><i style="background:#eab308"></i>50〜80% 注意</span>
-      <span class="lg"><i style="background:#f97316"></i>80〜100% 高負荷</span>
-      <span class="lg"><i style="background:#dc2626"></i>100%以上 強度超過・破断</span>
-      <span class="lg"><b class="anchor-dot"></b>支点（地面に固定）</span>
+  <section class="condbar" aria-label="試験の条件">
+    <div class="cond">
+      <div class="labelrow"><label for="weight">🚗 車の重さ</label><output id="weightOut">1 t</output></div>
+      <input id="weight" type="range" min="1" max="30" step="0.5" value="1">
     </div>
-
-    <div class="result" id="result" aria-live="polite"></div>
-    <div class="events" id="events"></div>
+    <div class="cond">
+      <div class="labelrow"><label for="rain" title="雨水が橋面にたまる重さ（授業用の模擬条件）">🌧 雨</label><output id="rainOut">0 kN/m</output></div>
+      <input id="rain" type="range" min="0" max="4" step="0.2" value="0">
+    </div>
+    <div class="cond">
+      <div class="labelrow"><label for="wind" title="橋に横から加わる力（授業用の模擬条件）">🌬 横風</label>
+        <span class="inline"><span class="seg mini" role="group" aria-label="風の向き"><button class="windDir active" data-dir="right" aria-label="右向き">右→</button><button class="windDir" data-dir="left" aria-label="左向き">←左</button></span><output id="windOut">0 kN</output></span></div>
+      <input id="wind" type="range" min="0" max="30" step="1" value="0">
+    </div>
+    <div class="cond">
+      <div class="labelrow"><label for="speed">⏩ 走行スピード</label><output id="speedOut">ふつう</output></div>
+      <input id="speed" type="range" min="1" max="4" step="1" value="2">
+    </div>
+    <div class="cond">
+      <label for="spanSelect" class="labelrow">🏞 谷の幅</label>
+      <select id="spanSelect"></select>
+    </div>
+    <div class="cond">
+      <label for="scaleSelect" class="labelrow">変形の表示倍率</label>
+      <select id="scaleSelect">
+        <option value="1">実際の大きさ（×1）</option>
+        <option value="10">×10</option>
+        <option value="50" selected>×50</option>
+        <option value="200">×200</option>
+      </select>
+    </div>
+    <div class="cond checks">
+      <label class="check plain"><input type="checkbox" id="bucklingToggle" checked> 座屈を考える</label>
+      <label class="check plain"><input type="checkbox" id="ratioToggle"> 負荷率（%）を表示</label>
+      <label class="check plain"><input type="checkbox" id="snapToggle" checked> 方眼に合わせる</label>
+    </div>
   </section>
 
-  <aside class="panel">
-    <section class="card">
-      <h2>試験の条件</h2>
-      <div class="field">
-        <label for="vehicleSelect">走らせる車</label>
-        <select id="vehicleSelect"></select>
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="weight">車の重さ</label><output id="weightOut">1 t</output></div>
-        <input id="weight" type="range" min="1" max="30" step="0.5" value="1">
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="rain">雨（橋面にたまる水の重さ・模擬）</label><output id="rainOut">0 kN/m</output></div>
-        <input id="rain" type="range" min="0" max="4" step="0.2" value="0">
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="wind">横風の力（模擬）</label><output id="windOut">0 kN</output></div>
-        <input id="wind" type="range" min="0" max="30" step="1" value="0">
-        <div class="seg small" role="group" aria-label="風の向き">
-          <button class="windDir active" data-dir="right">右向き →</button>
-          <button class="windDir" data-dir="left">← 左向き</button>
-        </div>
-      </div>
-      <div class="field">
-        <div class="labelrow"><label for="speed">走行スピード（見た目）</label><output id="speedOut">ふつう</output></div>
-        <input id="speed" type="range" min="1" max="4" step="1" value="2">
-      </div>
-      <label class="check block"><input type="checkbox" id="bucklingToggle" checked> 座屈を考える（長い部材は押されると折れやすい）</label>
-    </section>
-
-    <section class="card">
-      <h2>表示</h2>
-      <div class="field">
-        <div class="labelrow"><label for="scaleSelect">変形の表示倍率</label></div>
-        <select id="scaleSelect">
-          <option value="1">実際の大きさ（×1）</option>
-          <option value="10">×10</option>
-          <option value="50" selected>×50</option>
-          <option value="200">×200</option>
-        </select>
-        <p class="note">たわみはとても小さいため、拡大して表示しています。数値（mm）は拡大前の計算値です。</p>
-      </div>
-      <label class="check block"><input type="checkbox" id="ratioToggle"> 部材ごとの負荷率（%）を表示</label>
-      <button id="inspectBtn" class="wide">🔍 限界の重さを調べる</button>
+  <section class="details">
+    <div class="card wide2">
+      <h2>試験の結果</h2>
+      <div class="result" id="result" aria-live="polite"></div>
+      <div class="events" id="events"></div>
+      <button id="inspectBtn" class="wide">🔍 この橋の限界の重さを調べる</button>
       <div class="inspect" id="inspectOut"></div>
-    </section>
-
-    <section class="card" id="selCard">
-      <h2>選択中の部材・節点</h2>
-      <div id="selection" class="selection"><p class="muted">「↖ 選択・移動」で部材や節点をクリックすると、ここに詳しい情報が出ます。</p></div>
-    </section>
-
-    <section class="card">
+    </div>
+    <div class="card">
       <h2>試験の記録（くらべてみよう）</h2>
       <div class="tablewrap" role="region" aria-label="試験の記録" tabindex="0"><table class="history" id="history">
         <thead><tr><th>#</th><th>橋</th><th>車</th><th>最大負荷率</th><th>重量</th><th>コスト</th><th>結果</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <button id="clearHistory" class="wide subtle">記録を消す</button>
-    </section>
-
-    <section class="card">
+    </div>
+    <div class="card">
       <h2>使い方とヒント</h2>
       <ol class="howto">
-        <li><b>✏️ 描く</b>：節点（点）からドラッグして部材（線）を引きます。クリックだけなら節点を置き、続けてクリックすると線でつながります。</li>
-        <li><b>赤い丸</b>は崖に固定された支点です。左右の支点をつなぐように作りましょう。</li>
-        <li>車が通る部分は <b>「道路面として描く」</b> をオンにして描きます。</li>
-        <li><b>▶ 試験スタート</b> で車を走らせ、どこに力が集中するか観察します。</li>
+        <li><b>✏️ 手描き</b>：なぞった線が、約2 mごとに区切られて部材になります。赤い丸（支点）や点の近くで始める・終えると、自動でつながります。</li>
+        <li><b>📏 直線</b>：ドラッグでまっすぐな部材を1本引きます。クリックだけなら点を置き、続けてクリックすると線でつながります。</li>
+        <li>車が通る部分は <b>「🛣 道路面として描く」</b> をオンにして描きます。</li>
+        <li><b>▶ テスト走行</b> で車を走らせ、どこに力が集中するか観察します。</li>
       </ol>
       <ul class="tips">
-        <li>三角形を組み合わせると、形が崩れにくくなります。</li>
-        <li>押される（圧縮）部材は、長いほど座屈しやすくなります。途中に節点を入れて短くしてみよう。</li>
+        <li>線だけ・四角形だけでは形が崩れます。三角形を組み合わせよう。</li>
+        <li>押される（圧縮）部材は、長いほど座屈しやすくなります。</li>
         <li>強い材料は高い・重いことが多い。どこにどの材料を使うかが工夫のしどころです。</li>
       </ul>
-    </section>
-    <p class="disclaimer">※このアプリは授業用の簡易モデルです。部材の引張・圧縮・座屈のみを扱い、接合部の破壊・疲労・材料のばらつき・実際の風雨の複雑な作用などは再現していません。計算結果は現実の橋の安全性を保証するものではなく、実際の設計や安全確認には使用できません。</p>
-  </aside>
+    </div>
+  </section>
+  <p class="disclaimer">※このアプリは授業用の簡易モデルです。部材の引張・圧縮・座屈のみを扱い、接合部の破壊・疲労・材料のばらつき・実際の風雨の複雑な作用などは再現していません。計算結果は現実の橋の安全性を保証するものではなく、実際の設計や安全確認には使用できません。</p>
 </main>
 
 <script type="module" src="js/app.js"></script>

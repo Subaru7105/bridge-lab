@@ -134,8 +134,26 @@ console.log('■ PC（1440×900・マウス）');
     await page.selectOption('#presetSelect', 'frame');
     assert((await text(page, '#result')).includes('構造が不安定'), '不安定と出ない');
   });
-  await test('マウスのドラッグで部材を描ける', async () => {
+  await test('手描き：なぞった線が約2 mごとの部材になり、両端が支点に吸着する', async () => {
     await page.click('#clearBtn');
+    await page.click('[data-tool=free]');
+    const P = await toScreen(page);
+    // 支点から少し離れた所から始め、ゆるいアーチをなぞって右の支点の近くで離す
+    const pts = [];
+    for (let i = 0; i <= 40; i++) { const x = 0.3 + 19.4 * i / 40; pts.push(P(x, 1.5 * Math.sin(Math.PI * x / 20) + 0.25)); }
+    await page.mouse.move(pts[0].x, pts[0].y); await page.mouse.down();
+    for (const q of pts) await page.mouse.move(q.x, q.y);
+    await page.mouse.up();
+    const n = +(await text(page, '#statCount'));
+    assert(n >= 8 && n <= 12, `部材数 ${n}（20 mを約2 mで区切ると約10本）`);
+    // 両端が支点につながっていれば「孤立した点」の警告は出ず、構造は（線だけなので）不安定と判定される
+    assert((await text(page, '#result')).includes('構造が不安定'), await text(page, '#result'));
+    await page.click('#undoBtn');
+    assert(+(await text(page, '#statCount')) === 0, '1回の「戻る」で全部消えない');
+  });
+  await test('直線ツールのドラッグで部材を描ける', async () => {
+    await page.click('#clearBtn');
+    await page.click('[data-tool=line]');
     const P = await toScreen(page);
     const drag = async (a, b) => { await page.mouse.move(P(...a).x, P(...a).y); await page.mouse.down(); await page.mouse.move(P(...b).x, P(...b).y, { steps: 6 }); await page.mouse.up(); };
     for (let x = 0; x < 20; x += 5) await drag([x, 0], [x + 5, 0]);
@@ -195,8 +213,9 @@ console.log('■ スマートフォン（390×844・タッチ）');
   await test('横スクロールが出ない', async () => {
     assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '横にはみ出している');
   });
-  await test('指のドラッグで部材を描き、タップで節点を置ける', async () => {
+  await test('指のドラッグで部材を描き、タップで節点を置ける（直線ツール）', async () => {
     await page.click('#clearBtn');
+    await page.tap('[data-tool=line]');
     const P = await toScreen(page);
     const cdp = await ctx.newCDPSession(page);
     const drag = async (a, b) => {
