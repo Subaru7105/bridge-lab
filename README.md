@@ -12,7 +12,10 @@
   python -m http.server 8000
   # → http://localhost:8000/
   ```
-- テスト（計算ロジックの検証）：`npm test`（Node.js 18 以上）
+- 準備：`npm ci`（テスト用の道具だけを入れます。アプリ自体には不要）
+- 計算ロジックのテスト：`npm test`（Node.js 18 以上）
+- ブラウザでの動作確認とアクセシビリティ検査：`npm run e2e`（Chrome が必要。場所は `CHROME_PATH` で指定可）
+- どちらも GitHub Actions で push のたびに実行します（`.github/workflows/test.yml`）。
 
 ## Vercel で公開する
 
@@ -22,7 +25,7 @@
 2. Vercel で「Add New → Project」からリポジトリを選ぶ
 3. Framework Preset は **Other** のまま、そのまま Deploy
 
-`vercel.json` で出力先をリポジトリ直下に指定しています。`.vercelignore` でテストと Markdown は配信対象から外しています。
+`vercel.json` で、出力先（リポジトリ直下）・インストールなし・セキュリティヘッダー（CSP など）を指定しています。`.vercelignore` でテストと Markdown は配信対象から外しています。
 
 ## ファイル構成
 
@@ -37,6 +40,7 @@
 | `js/render.js` | Canvas の描画 |
 | `js/app.js` | UI 操作とモジュールのつなぎ |
 | `tests/solver.test.mjs` | 理論解との比較・挙動のテスト |
+| `tests/e2e.mjs` | Chrome での操作確認（PC・スマホ幅）と axe-core による検査 |
 
 ## 計算モデル
 

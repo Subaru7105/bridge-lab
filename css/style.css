@@ -2,10 +2,10 @@
   --bg: #eef2f7;
   --panel: #ffffff;
   --ink: #0f172a;
-  --muted: #64748b;
+  --muted: #526073;
   --line: #dbe3ee;
   --accent: #2563eb;
-  --go: #059669;
+  --go: #047857;
   --danger: #dc2626;
   --shadow: 0 6px 22px rgba(15, 23, 42, .06);
   color-scheme: light;
@@ -61,7 +61,7 @@ button {
 button:hover { border-color: #93b4ea; background: #f5f8ff; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.primary { background: var(--go); border-color: var(--go); color: #fff; }
-button.primary:hover { background: #047857; }
+button.primary:hover { background: #065f46; }
 button.primary.pause { background: #d97706; border-color: #d97706; }
 button.danger { color: #b91c1c; }
 button.subtle { color: var(--muted); font-weight: 500; }
@@ -151,6 +151,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 26px; }
 .selection .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .selection select { flex: 1; }
 .tablewrap { overflow-x: auto; }
+.tablewrap:focus-visible, .stats:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .history { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
 .history th, .history td { padding: 5px 4px; border-bottom: 1px solid #eef2f6; text-align: left; white-space: nowrap; }
 .history th { color: var(--muted); font-weight: 600; }
@@ -183,4 +184,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 26px; }
   .canvas-hint { display: none; }
   .matinfo .spec { display: none; }
   .panel { grid-template-columns: 1fr; }
+}
+
+/* 動きを減らす設定のときは、画面の切り替え効果を止める（車の走行と崩壊は試験の内容なので残す） */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

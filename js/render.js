@@ -2,6 +2,22 @@
 import { MATERIALS, terrain } from './data.js';
 import { getNode } from './model.js';
 
+// 古いブラウザ（iOS 15 以前の Safari など）向け：roundRect がなければ代わりを用意する
+if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r = 0) {
+    const rr = Math.max(0, Math.min(typeof r === 'number' ? r : 0, Math.abs(w) / 2, Math.abs(h) / 2));
+    this.moveTo(x + rr, y);
+    this.arcTo(x + w, y, x + w, y + h, rr);
+    this.arcTo(x + w, y + h, x, y + h, rr);
+    this.arcTo(x, y + h, x, y, rr);
+    this.arcTo(x, y, x + w, y, rr);
+    this.closePath();
+  };
+}
+
+/** 動きを減らす設定（OSの「視差効果を減らす」など）が有効か */
+const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export const RATIO_COLORS = [
   { max: 0.5, color: '#16a34a', label: '余裕あり' },
   { max: 0.8, color: '#eab308', label: '注意' },
@@ -50,14 +66,14 @@ export class Renderer {
   draw(s) {
     const { ctx } = this;
     const d = s.design;
-    this.t += s.dt || 0;
+    if (!reduceMotion) this.t += s.dt || 0; // 動きを減らす設定では水面などを止める
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawBackground(d.span);
     this.drawMembers(s);
     this.drawNodes(s);
     if (s.car) this.drawCar(s.car);
     if (s.preview) this.drawPreview(s.preview);
-    this.drawWeather(s.cond, s.dt || 0, s.animateWeather);
+    this.drawWeather(s.cond, s.dt || 0, s.animateWeather && !reduceMotion);
     this.drawOverlay(s);
   }
 
