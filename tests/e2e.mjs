@@ -107,12 +107,12 @@ console.log('■ PC（1440×900・マウス）');
 
   await test('初めはボタンが少なく、「⚙ 詳細設定」で残りが出る（開いた状態は覚えている）', async () => {
     const shown = async sel => page.locator(sel).isVisible();
-    for (const sel of ['[data-tool=free]', '[data-tool=erase]', '#undoBtn', '#roadToggle', '.matbtn[data-mat=wood]', '#startBtn', '#vehicleSelect'])
+    for (const sel of ['[data-tool=free]', '[data-tool=erase]', '#undoBtn', '#roadToggle', '.matbtn[data-mat=wood]', '#presetSelect', '#startBtn', '#vehicleSelect'])
       assert(await shown(sel), `${sel} が見えない`);
-    for (const sel of ['[data-tool=line]', '[data-tool=select]', '#redoBtn', '#clearBtn', '#presetSelect', '#condbar'])
+    for (const sel of ['[data-tool=line]', '[data-tool=select]', '#redoBtn', '#clearBtn', '#condbar'])
       assert(!(await shown(sel)), `${sel} が初めから見えている`);
     await page.click('#advBtn');
-    for (const sel of ['[data-tool=line]', '#clearBtn', '#presetSelect', '#condbar'])
+    for (const sel of ['[data-tool=line]', '#clearBtn', '#condbar'])
       assert(await shown(sel), `${sel} が詳細設定で出ない`);
     await page.reload(); await page.waitForSelector('#bridgeCanvas');
     assert(await shown('#condbar'), '開いた状態が保たれない');

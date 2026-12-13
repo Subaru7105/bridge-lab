@@ -71,6 +71,7 @@ select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; b
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 
 /* ---------- ツールバー ---------- */
+#presetSelect { max-width: 190px; }
 /* 詳細設定：初めは使う人の少ないボタンをしまい、「⚙ 詳細設定」で出す */
 body:not(.show-adv) .adv { display: none !important; }
 .advbtn[aria-expanded="true"] { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
@@ -147,7 +148,7 @@ canvas { display: block; width: 100%; height: max(420px, calc(100vh - 248px)); t
 
 /* ---------- 試験条件のバー ---------- */
 .condbar {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) repeat(5, minmax(0, 1fr)); gap: 8px 18px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr) repeat(4, minmax(0, 1fr)); gap: 8px 18px; align-items: start;
   padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line);
 }
 .cond { min-width: 0; }
@@ -200,7 +201,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); height: 24px; marg
 /* ---------- 依頼（ミッション） ---------- */
 /* 依頼で決まる条件（車・重さ・雨・風・谷の幅・座屈）は、依頼モードではしまう */
 body.mission .freeonly { display: none !important; }
-body.mission .condbar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+body.mission .condbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .missionbtn { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: #1d4ed8; border-color: #bfdbfe; background: #eff6ff; }
 .brief {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;

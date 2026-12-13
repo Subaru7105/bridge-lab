@@ -49,6 +49,7 @@
   </div>
   <div class="matbar" role="radiogroup" aria-label="材料選択" id="matbar"></div>
   <div class="toolbar-right">
+    <select id="presetSelect" aria-label="構造サンプル"></select>
     <button id="advBtn" class="advbtn" aria-expanded="false" aria-controls="condbar">⚙ 詳細設定 ▼</button>
   </div>
 </div>
@@ -99,10 +100,6 @@
       <div class="labelrow"><label for="speed">⏩ 走行スピード</label><output id="speedOut">ふつう</output></div>
       <input id="speed" type="range" min="1" max="4" step="1" value="2">
     </div>
-    <div class="cond">
-      <label for="presetSelect" class="labelrow">🏛 構造サンプル</label>
-      <select id="presetSelect"></select>
-    </div>
     <div class="cond freeonly">
       <label for="spanSelect" class="labelrow">🏞 谷の幅</label>
       <select id="spanSelect"></select>
@@ -146,7 +143,7 @@
         <li><b>📏 直線</b>（⚙ 詳細設定の中）：ドラッグでまっすぐな部材を1本引きます。クリックだけなら点を置き、続けてクリックすると線でつながります。</li>
         <li>車が通る部分は <b>「🛣 道路面として描く」</b> をオンにして描きます。</li>
         <li><b>▶ テスト走行</b> で車を走らせ、どこに力が集中するか観察します。</li>
-        <li><b>⚙ 詳細設定</b> を開くと、雨・風・谷の幅・構造サンプル・選択・移動などが使えます。</li>
+        <li><b>⚙ 詳細設定</b> を開くと、雨・風・谷の幅・直線・選択・移動などが使えます。</li>
       </ol>
       <ul class="tips">
         <li>線だけ・四角形だけでは形が崩れます。三角形を組み合わせよう。</li>

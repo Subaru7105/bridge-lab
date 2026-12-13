@@ -88,7 +88,7 @@ function buildUI() {
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
   $('vehicleSelect').innerHTML = VEHICLES.map((v, i) => `<option value="${i}">${v.name}（${v.t} t）</option>`).join('');
-  $('presetSelect').innerHTML = '<option value="">サンプルを選ぶ…</option>' +
+  $('presetSelect').innerHTML = '<option value="">🏛 構造サンプル…</option>' +
     PRESETS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
   $('spanSelect').innerHTML = SPANS.map(s => `<option value="${s}">谷の幅 ${s} m</option>`).join('');
 }
@@ -556,7 +556,7 @@ function updateResult() {
 
   if (sim.phase === 'idle') {
     const c = state.check;
-    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。「⚙ 詳細設定」の「構造サンプル」から形を選ぶこともできます。');
+    if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。上の「🏛 構造サンプル」から形を選ぶこともできます。');
     if (!c.res.ok) {
       return set('unstable', `<h3>⚠ 構造が不安定です</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。
         ${c.res.nodeId ? '<b>紫の点線の節点</b>のまわりが動いてしまいます。' : ''}
