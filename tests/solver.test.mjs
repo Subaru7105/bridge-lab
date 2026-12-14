@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
 import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition } from '../js/model.js';
-import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf } from '../js/sim.js';
+import { planFreehand, applyFreehand, attachPoint } from '../js/freehand.js';
+import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf, explainUnstable } from '../js/sim.js';
 import {
   evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate,
   isChallenge, challengeUnlocked, applyMissionRules,
@@ -399,6 +400,73 @@ test('どの依頼にも、回答例をこえる設計がある（挑戦が成�
 const codeCheck = [await checkTeacherCode('　ＡＢＣ ', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'), await checkTeacherCode('abc'), await checkTeacherCode('')];
 test('先生用コード：空白・全角・大文字を気にせずくらべ、ちがうコードは通さない', () => {
   assert.deepEqual(codeCheck, [true, false, false]);
+});
+
+console.log('■ 手描きの区切り方');
+/** 線をなぞる。amp: 手ぶれの大きさ [m]。同じ seed なら同じぶれになる */
+function trace(points, amp = 0, seed = 1) {
+  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5; i++) rnd();
+  const f = [0, 1].map(() => [rnd() * 6.3, 0.5 + rnd(), rnd() * 6.3, 1.5 + rnd()]);
+  const path = [];
+  for (let i = 1; i < points.length; i++) for (let k = i === 1 ? 0 : 1; k <= 30; k++) path.push([0, 1].map(c => points[i - 1][c] + (points[i][c] - points[i - 1][c]) * k / 30));
+  let s = 0;
+  return path.map((p, i) => {
+    if (i) s += Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]);
+    return p.map((v, c) => v + amp * (0.65 * Math.sin(f[c][0] + s * f[c][1]) + 0.35 * Math.sin(f[c][2] + s * f[c][3])));
+  });
+}
+function stroke(d, path, road, mat = 'wood') {
+  const anchor = p => d.nodes.find(n => n.anchor && Math.hypot(n.x - p[0], n.y - p[1]) < 1.1)?.id;
+  return applyFreehand(d, planFreehand(d, path, { startId: anchor(path[0]), endId: anchor(path.at(-1)) }), mat, road);
+}
+const deckLine = [[0, 0], [12, 0]], zigzag = [[0, 0], [2, 3], [4, 0], [6, 3], [8, 0], [10, 3], [12, 0]], topLine = [[2, 3], [10, 3]];
+test('道路・ジグザグ・上の横線の3本を手描きすると、11本の安定したトラスになり、Lv1 で85点以上', () => {
+  for (const order of [[0, 1, 2], [1, 0, 2], [1, 2, 0]]) {
+    const d = emptyDesign(12), lines = [deckLine, zigzag, topLine];
+    for (const i of order) stroke(d, trace(lines[i]), i === 0);
+    assert.equal(d.members.length, 11, `順番 ${order}: ${d.members.length}本`);
+    assert.equal(roadCoverage(d).length, 0);
+    const s = runSim(d, missionVehicle(MISSIONS[0]), 1);
+    assert.equal(s.outcome, 'success');
+    assert.ok(evaluateSubmission(d, MISSIONS[0], s.outcome).total >= 85);
+  }
+});
+test('手ぶれがあっても（±0.15 m）、描いた順番によらず安定したトラスになる', () => {
+  for (let seed = 1; seed <= 60; seed++) for (const order of [[0, 1, 2], [1, 2, 0]]) {
+    const d = emptyDesign(12), lines = [deckLine, zigzag, topLine];
+    order.forEach((i, k) => stroke(d, trace(lines[i], 0.15, seed * 10 + k), i === 0));
+    assert.ok(staticCheck(d, cond0, {}).ok && !roadCoverage(d).length, `seed ${seed} 順番 ${order}: ${d.members.length}本`);
+  }
+});
+test('曲線は約2 mごとに等間隔。まっすぐな線は区切らず、10 mをこえるときだけ分ける', () => {
+  const arch = Array.from({ length: 41 }, (_, i) => [i * 0.3, 3 * (1 - ((i * 0.3 - 6) / 6) ** 2)]);
+  const a = emptyDesign(12); stroke(a, trace(arch), false);
+  const lens = a.members.map(m => memberLength(a, m));
+  assert.equal(lens.length, 7); assert.ok(Math.max(...lens) - Math.min(...lens) < 0.3, lens.join());
+  // 細かくふるえた線でも、本数は増えない
+  const a2 = emptyDesign(12); stroke(a2, arch.map(([x, y], i) => [x + 0.12 * Math.sin(i * 2), y + 0.12 * Math.cos(i * 2.6)]), false);
+  assert.ok(a2.members.length >= 6 && a2.members.length <= 9, `${a2.members.length}本`);
+  const b = emptyDesign(12); stroke(b, trace([[2, 4], [10, 4]]), false); assert.equal(b.members.length, 1);
+  const c = emptyDesign(28); stroke(c, trace([[0, 0], [28, 0]]), true); assert.equal(c.members.length, 3);
+  assert.ok(c.members.every(m => memberLength(c, m) <= 10));
+});
+test('部材の途中に触れると、その部材を分けてつなぐ。材料・道路の区別・長さの合計は変わらない', () => {
+  const d = emptyDesign(12); stroke(d, trace(deckLine), true, 'steel');
+  const before = designStats(d).cost;
+  attachPoint(d, 3, 0);
+  assert.equal(d.members.length, 3);
+  assert.ok(d.members.every(m => m.road && m.mat === 'steel'));
+  close(designStats(d).cost, before, 1e-9);
+});
+test('不安定な理由：支えのない点・先がぶらぶらの点・支点につながらない部分・四角形を見分ける', () => {
+  const d = emptyDesign(12); stroke(d, trace(deckLine), true);
+  const r = explainUnstable(d); assert.equal(r.kind, 'straight'); assert.equal(getNode(d, r.nodeId).x, 6);
+  const e = presetDesign('warren', 12); const tip = addNode(e, 6, 6); addMember(e, e.members.find(m => !m.road).a, tip, 'wood');
+  assert.equal(explainUnstable(e).kind, 'loose'); assert.equal(explainUnstable(e).nodeId, tip);
+  const f = emptyDesign(12); addMember(f, addNode(f, 3, 3), addNode(f, 6, 3), 'wood');
+  assert.equal(explainUnstable(f).kind, 'apart');
+  assert.equal(explainUnstable(presetDesign('frame', 20)).kind, 'shape');
 });
 
 console.log(`\n${pass} 件成功` + (process.exitCode ? '（失敗あり）' : ''));

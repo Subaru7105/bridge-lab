@@ -190,7 +190,7 @@ console.log('■ PC（1440×900・マウス）');
     await page.selectOption('#presetSelect', 'frame');
     assert((await text(page, '#result')).includes('構造が不安定'), '不安定と出ない');
   });
-  await test('手描き：なぞった線が約2 mごとの部材になり、両端が支点に吸着する', async () => {
+  await test('手描き：なぞった曲線が約2 mごとの部材になり、両端が支点に吸着する', async () => {
     await page.click('#clearBtn');
     await page.click('[data-tool=free]');
     const P = await toScreen(page);
@@ -207,7 +207,7 @@ console.log('■ PC（1440×900・マウス）');
     await page.click('#undoBtn');
     assert(+(await text(page, '#statCount')) === 0, '1回の「戻る」で全部消えない');
   });
-  await test('手描き：マウスを速く動かしても（位置の通知が少なくても）節点が等間隔になる', async () => {
+  await test('手描き：マウスを速く動かしても（位置の通知が少なくても）まっすぐな線が等間隔に分かれる', async () => {
     await page.click('#clearBtn');
     await page.click('[data-tool=free]');
     const P = await toScreen(page);
@@ -222,10 +222,32 @@ console.log('■ PC（1440×900・マウス）');
       const a = d.nodes.find(n => n.id === m.a), b = d.nodes.find(n => n.id === m.b);
       return Math.hypot(a.x - b.x, a.y - b.y);
     });
-    assert(lens.length === 8, `部材数 ${lens.length}（16 mを約2 mで区切ると8本）`);
+    assert(lens.length === 2, `部材数 ${lens.length}（16 mのまっすぐな線は、上限10 mに収まる2本）`);
     const spread = Math.max(...lens) - Math.min(...lens);
     assert(spread <= 0.25, `部材の長さがそろっていない: ${lens.map(v => v.toFixed(2)).join(', ')}`);
     await page.click('#undoBtn');
+  });
+  await test('手描き：道路だけだと、支えのない点と直し方が出る。ジグザグと上の横線を足すと「準備OK」になる', async () => {
+    await page.click('#missionBtn'); await page.click('#dlg [data-arg=park]'); await page.click('#dlg .primary');
+    const P = await toScreen(page, 12);
+    const draw = async pts => {
+      await page.mouse.move(P(...pts[0]).x, P(...pts[0]).y); await page.mouse.down();
+      for (const q of pts.slice(1)) await page.mouse.move(P(...q).x, P(...q).y, { steps: 15 });
+      await page.mouse.up();
+    };
+    await page.click('.matbtn[data-mat=wood]');
+    await page.locator('#roadToggle').check();
+    await draw([[0, 0], [12, 0]]);
+    const t = await text(page, '#result');
+    assert(t.includes('支える部材がありません') && t.includes('三角形を作りましょう'), t);
+    assert((await text(page, '#resultShort')).includes('支えのない点'), '橋の図の中に理由が出ない: ' + await text(page, '#resultShort'));
+    await page.locator('#roadToggle').uncheck();
+    await draw([[0, 0], [2, 3], [4, 0.2], [6, 3.2], [8, -0.2], [10, 3], [12, 0]]);
+    await draw([[2, 3], [10, 3]]);
+    assert(+(await text(page, '#statCount')) === 11, '部材数 ' + await text(page, '#statCount'));
+    assert((await text(page, '#result')).includes('準備OK'), await text(page, '#result'));
+    await page.click('#clearBtn'); await page.locator('#roadToggle').check();
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=free]');
   });
   await test('材料を変えると「今ある部材もすべて変える」ボタンが出て、押すと全部変わる', async () => {
     await page.selectOption('#presetSelect', 'warren');
