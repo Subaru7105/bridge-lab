@@ -4,7 +4,8 @@ import {
   presetDesign, emptyDesign, cloneDesign, getNode, addNode, addMember, canAddMember, removeMember, removeNode,
   isValidPosition, designStats, roadCoverage, memberLength, PRESETS, MAX_MEMBER_LENGTH,
 } from './model.js';
-import { Simulation, staticCheck, estimateLimit, BREAK_LABEL } from './sim.js';
+import { Simulation, staticCheck, estimateLimit, explainUnstable, BREAK_LABEL } from './sim.js';
+import { planFreehand, applyFreehand, attachPoint } from './freehand.js';
 import { Renderer } from './render.js';
 import {
   getMission, missionVehicle, missionCond, evaluateSubmission,
@@ -145,7 +146,7 @@ function redo() {
 function refreshCheck() {
   const d = state.design;
   const res = staticCheck(d, state.cond, { buckling: state.buckling });
-  state.check = { res, gaps: roadCoverage(d) };
+  state.check = { res, gaps: roadCoverage(d), why: res.ok ? null : explainUnstable(d, res.nodeId) };
 }
 
 // ---------------- 座標・当たり判定 ----------------
@@ -163,7 +164,6 @@ function snapPoint(w) {
 }
 
 // ---------------- 吸着（スナップ） ----------------
-const FREE_SEG = 2.0; // 手描きの線を区切る長さ [m]
 /**
  * 画面上の点の近くにある節点を探す（支点は広めに吸着する）。
  * exclude: 対象から外す節点ID
@@ -189,50 +189,11 @@ function pointAt(px, py, touch, exclude) {
   return { id: null, x: s.x, y: s.y };
 }
 
-/**
- * 手描きの軌跡を、線に沿ってほぼ FREE_SEG ごとの「等間隔」の点列に区切る。
- * 全長から本数を決めて均等に割るので、最後の1本だけ短くなることもない。
- */
-function planFreehand(path, startId, endId) {
-  const d = state.design;
-  const nearNode = (x, y) => d.nodes.find(n => Math.hypot(n.x - x, n.y - y) < (n.anchor ? 0.9 : 0.5));
-  // 途中の点は細かい方眼（0.1 m）にだけ寄せる。粗く寄せると等間隔が崩れるため
-  const tidy = v => (state.snap ? Math.round(v * 10) / 10 : v);
-  // 始点・終点が節点に吸着していれば、その位置を軌跡の端にする
-  const line = path.map(p => [p[0], p[1]]);
-  if (startId) { const n = getNode(d, startId); line[0] = [n.x, n.y]; }
-  if (endId) { const n = getNode(d, endId); line[line.length - 1] = [n.x, n.y]; }
-  // 軌跡の長さ（累積）
-  const cum = [0];
-  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const total = cum[cum.length - 1];
-  const at = len => {
-    let i = 1;
-    while (i < line.length - 1 && cum[i] < len) i++;
-    const seg = cum[i] - cum[i - 1] || 1;
-    const t = Math.min(1, Math.max(0, (len - cum[i - 1]) / seg));
-    return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
-  };
-  const pts = [];
-  const push = (x, y, id) => {
-    if (!id) {
-      const nn = nearNode(x, y);
-      if (nn) { id = nn.id; x = nn.x; y = nn.y; }
-      else {
-        x = tidy(x); y = tidy(y);
-        if (!isValidPosition(d, x, y)) return;
-      }
-    }
-    const last = pts[pts.length - 1];
-    if (last && (last.id && last.id === id || Math.hypot(last.x - x, last.y - y) < 0.3)) return;
-    pts.push({ x, y, id: id || null });
-  };
-  push(line[0][0], line[0][1], startId);
-  const n = Math.max(1, Math.round(total / FREE_SEG));
-  for (let k = 1; k < n; k++) { const [x, y] = at(total * k / n); push(x, y, null); }
-  const e = line[line.length - 1];
-  push(e[0], e[1], endId);
-  return pts;
+/** いま描いている線から、できあがる節点の並びを求める */
+function planStroke(path, startId, endId) {
+  // 手ぶれとみなす幅は画面上で約10px。小さい画面ほど、実際の長さでは大きくなる
+  const fuzz = Math.min(0.8, Math.max(0.5, 10 / renderer.view.s));
+  return planFreehand(state.design, path, { startId, endId, snap: state.snap, fuzz });
 }
 
 /** 手描きの点列から節点と部材を作る（1回の「戻る」で取り消せる） */
@@ -240,11 +201,7 @@ function commitFreehand(pts) {
   if (pts.length < 2) { toast('線が短すぎます。もう少し長くなぞってください。'); return; }
   const d = state.design;
   const snapshot = cloneDesign(d);
-  const ids = pts.map(p => p.id || addNode(d, p.x, p.y));
-  let made = 0;
-  for (let i = 0; i < ids.length - 1; i++) {
-    if (canAddMember(d, ids[i], ids[i + 1]).ok) { addMember(d, ids[i], ids[i + 1], state.mat, state.road); made++; }
-  }
+  const made = applyFreehand(d, pts, state.mat, state.road);
   // 部材につながらなかった新しい節点は残さない
   const used = new Set(d.members.flatMap(m => [m.a, m.b]));
   d.nodes = d.nodes.filter(n => n.anchor || used.has(n.id) || snapshot.nodes.some(o => o.id === n.id));
@@ -314,7 +271,7 @@ function onPointerMove(e) {
     }
     const endId = magnetNode(px, py, touch, positions(), dr.startNode);
     state.hover = endId ? { type: 'node', id: endId } : null;
-    state.preview = { kind: 'free', path: dr.path, pts: planFreehand(dr.path, dr.startNode, endId), mat: state.mat, road: state.road };
+    state.preview = { kind: 'free', path: dr.path, pts: planStroke(dr.path, dr.startNode, endId), mat: state.mat, road: state.road };
     requestDraw();
   } else if (dr.kind === 'line' && dr.moved) {
     const ep = pointAt(px, py, touch, dr.startNode);
@@ -349,7 +306,7 @@ function onPointerUp(e) {
     if (dr.kind === 'free') {
       const w = renderer.toWorld(px, py);
       dr.path.push(ep.id ? [ep.x, ep.y] : [w.x, w.y]);
-      commitFreehand(planFreehand(dr.path, dr.startNode, ep.id));
+      commitFreehand(planStroke(dr.path, dr.startNode, ep.id));
     } else {
       connect(dr.startNode, dr.start, ep.id, [ep.x, ep.y]);
     }
@@ -400,7 +357,7 @@ function connect(aId, aPt, bId, bPt) {
     const near = d.nodes.find(o => Math.hypot(o.x - pt[0], o.y - pt[1]) < 0.2);
     if (near) return near.id;
     if (!isValidPosition(d, pt[0], pt[1])) return null;
-    return addNode(d, pt[0], pt[1]);
+    return attachPoint(d, pt[0], pt[1]); // ほかの部材の上なら、そこでつなぐ
   };
   const a = ensure(aId, aPt), b = ensure(bId, bPt);
   if (!a || !b) { state.design = snapshot; toast('そこには節点を置けません（岩や水の中です）。'); return false; }
@@ -558,6 +515,21 @@ function memberLabel(id) {
   return `${MATERIALS[m.mat].name}の${dir}（${memberLength(state.design, m).toFixed(1)} m）`;
 }
 
+/** 見出しにつける短い理由（橋の図の中のモニターにも出る） */
+const unstableShort = why => ({ loose: '：先がぶらぶらの点がある', straight: '：支えのない点がある', apart: '：支点につながっていない', shape: '：三角形になっていない所がある' })[why.kind];
+/** 不安定な理由と、直し方の説明 */
+function unstableAdvice(why) {
+  const spot = '<b>紫の点線の点</b>';
+  const more = why.count > 1 ? `同じような点が、ほかに ${why.count - 1} 個あります。` : '';
+  const t = {
+    loose: [`${spot}には部材が1本しかつながっていないので、先がぶらぶら動きます。${more}`, 'この点から、ほかの点へもう1本部材をのばして三角形を作りましょう。', 'いらない部材なら、「⌫ 消去」で消しましょう。'],
+    straight: [`${spot}は、部材がまっすぐ並んでいるだけで、<b>支える部材がありません</b>。力がかかると、ここで折れ曲がります。${more}`, 'この点から、ななめか縦の部材をほかの点へのばして、三角形を作りましょう。'],
+    apart: [`${spot}のまわりが、支点（赤い丸）につながっていません。`, '左右の支点まで、部材をつなげましょう。'],
+    shape: [`${why.nodeId ? `${spot}のまわりに、` : ''}三角形になっていない所があり、形がゆがみます。`, '四角形があれば、ななめの部材を入れて三角形に分けましょう。', '支点には、2本以上の部材をちがう向きでつなぐと、ぐらつきにくくなります。'],
+  }[why.kind];
+  return `<p>${t[0]}</p><ul>${t.slice(1).map(x => `<li>${x}</li>`).join('')}</ul>`;
+}
+
 function updateResult() {
   const el = $('result');
   const ev = $('events');
@@ -579,9 +551,7 @@ function updateResult() {
     const c = state.check;
     if (!state.design.members.length) return set('', '<h3>橋を作ってみよう</h3>✏️ 手描きで、左の赤い丸（支点）から右の赤い丸までなぞってみよう。上の「🏛 構造サンプル」から形を選ぶこともできます。');
     if (!c.res.ok) {
-      return set('unstable', `<h3>⚠ 構造が不安定です</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。
-        ${c.res.nodeId ? '<b>紫の点線の節点</b>のまわりが動いてしまいます。' : ''}
-        <ul><li>四角形の中に斜めの部材を入れて、三角形を作りましょう。</li><li>すべての部材が、支点（赤い丸）までつながっているか確認しましょう。</li><li>支点には、2本以上の部材をちがう向きでつなぐと、ぐらつきにくくなります。</li></ul>`);
+      return set('unstable', `<h3>⚠ 構造が不安定です${unstableShort(c.why)}</h3>この組み方では、力がかかると形を保てません（部材が壊れるのとは違います）。${unstableAdvice(c.why)}`);
     }
     const notes = [];
     if (c.gaps.length) notes.push(`道路面が <b>${c.gaps.map(g => `${g[0].toFixed(1)}〜${g[1].toFixed(1)} m`).join('、')}</b> の区間で途切れています。このままだと車が落ちます。`);
@@ -609,8 +579,7 @@ function updateResult() {
   };
   switch (sim.outcome) {
     case 'unstable':
-      return set('unstable', `<h3>⚠ 構造が不安定です</h3>部材が壊れたのではなく、<b>組み方そのものが形を保てない</b>ため、橋が崩れました。
-        <ul><li>四角形には斜めの部材を入れて三角形にしましょう。</li><li>部材が支点（赤い丸）までつながっているか確認しましょう。</li><li>支点には、2本以上の部材をちがう向きでつなぐと、ぐらつきにくくなります。</li></ul>`);
+      return set('unstable', `<h3>⚠ 構造が不安定です${unstableShort(state.check.why)}</h3>部材が壊れたのではなく、<b>組み方そのものが形を保てない</b>ため、橋が崩れました。${unstableAdvice(state.check.why)}`);
     case 'fell':
       return set('bad', `<h3>🌊 車が落ちてしまった</h3>${sim.broken.size ? '道路面の部材が壊れて、' : '道路面が途切れていて、'}車が通れませんでした。
         <ul><li>「道路面として描く」をオンにして、左右の崖の間を道路でつなぎましょう。</li></ul>`);
@@ -693,7 +662,7 @@ function updateHint() {
   const h = $('canvasHint');
   if (sim.hasResult) { h.textContent = ''; return; }
   const t = {
-    free: '💡 ヒント：左の赤い丸（支点）から右の赤い丸まで、線をなぞって橋を描こう！「三角形」や「アーチ」にすると強くなるぞ！　まちがえた線はタップすると消せます。',
+    free: '💡 ヒント：①左の赤い丸から右の赤い丸まで、道路をまっすぐ描こう。②「道路面として描く」を外して、道路にふれるようにジグザグを描き、上を横の線でつなぐと、三角形がならんだ丈夫な橋になるぞ！　まちがえた線はタップすると消せます。',
     line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。線をタップすると消したり材料を変えたりできます。',
     select: '節点をドラッグして形を変えられます。部材をクリックすると材料を変えたり、力の大きさを見たりできます。',
     erase: 'クリック（またはなぞる）と部材や節点を消せます。',
@@ -764,7 +733,7 @@ function drawScene(dt) {
     broken: resultMode ? sim.broken : null,
     selection: state.selection, hover: state.hover, pending: state.pending, preview: state.preview,
     car, cond: state.cond, dt, animateWeather: true,
-    unstableNode: resultMode ? (sim.outcome === 'unstable' ? sim.unstableNode : null) : (state.check?.res.ok ? null : state.check?.res.nodeId),
+    unstableNode: resultMode ? (sim.outcome === 'unstable' ? state.check?.why?.nodeId : null) : state.check?.why?.nodeId,
     isolated: !resultMode ? state.check?.res.isolated : null,
     showRatios: state.showRatios,
     scaleLabel: resultMode && !sim.particles ? `変形の表示：×${state.scale}（実際の変形は数値を参照）` : '',

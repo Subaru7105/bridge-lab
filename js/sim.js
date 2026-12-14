@@ -26,6 +26,31 @@ export function staticCheck(d, cond, opts) {
 }
 
 /**
+ * 不安定な理由を、直し方が分かる形で1つ選ぶ。
+ * kind: apart（支点につながっていない）／ loose（部材が1本だけの点）／ straight（まっすぐ並ぶだけで支えのない点）／ shape（そのほか）
+ * 戻り値: { kind, nodeId（示す点）, count（同じ理由の点の数） }
+ */
+export function explainUnstable(d, nodeId = null) {
+  const next = new Map(d.nodes.map(n => [n.id, []]));
+  for (const m of d.members) { next.get(m.a).push(m.b); next.get(m.b).push(m.a); }
+  const reached = new Set(d.nodes.filter(n => n.support).map(n => n.id));
+  for (const id of reached) for (const k of next.get(id)) reached.add(k);
+  const free = d.nodes.filter(n => !n.support && next.get(n.id).length);
+  const groups = {
+    apart: free.filter(n => !reached.has(n.id)),
+    loose: free.filter(n => next.get(n.id).length === 1),
+    straight: free.filter(n => {
+      const dirs = next.get(n.id).map(id => { const o = getNode(d, id), L = Math.hypot(o.x - n.x, o.y - n.y); return [(o.x - n.x) / L, (o.y - n.y) / L]; });
+      return dirs.length > 1 && dirs.every(v => Math.abs(v[0] * dirs[0][1] - v[1] * dirs[0][0]) < 0.02);
+    }),
+  };
+  for (const [kind, list] of Object.entries(groups)) {
+    if (list.length) return { kind, nodeId: (list.find(n => n.id === nodeId) || list[0]).id, count: list.length };
+  }
+  return { kind: 'shape', nodeId, count: 0 };
+}
+
+/**
  * 車をいろいろな位置に置いた荷重ケースをまとめて解く（重ね合わせ用）。
  * 戻り値: { ok, st, xs, r0（自重・雨・風だけの結果）, units（1tあたりの車両荷重の結果の配列） }
  */
