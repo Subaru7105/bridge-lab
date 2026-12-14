@@ -268,6 +268,19 @@ console.log('■ PC（1440×900・マウス）');
     const d2 = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
     assert(d2.members.every(m => m.mat === 'wood'), '1回の「戻る」で木材にもどらない');
   });
+  await test('コンクリート：引っぱりと押しの強さが別々に出る。全部コンクリートだと壊れ、引っぱりに弱いと説明が出る', async () => {
+    await page.click('.matbtn[data-mat=concrete]');
+    const info = await text(page, '#matinfo');
+    assert(info.includes('引っぱり 48 kN／押し 480 kN') && info.includes('鉄筋'), info);
+    await page.selectOption('#presetSelect', 'warren');
+    await page.click('#startBtn');
+    await page.waitForFunction(() => /崩れた|壊れた|渡りきった/.test(document.querySelector('#result').innerText), null, { timeout: 60000 });
+    const t = await text(page, '#result');
+    assert(t.includes('コンクリートは引っぱる力に弱い'), t);
+    await page.click('#resetBtn');
+    await page.click('.matbtn[data-mat=wood]');
+    await page.selectOption('#presetSelect', 'warren');
+  });
   await test('直線ツールのドラッグで部材を描ける', async () => {
     await page.click('#clearBtn');
     await page.click('[data-tool=line]');
@@ -474,6 +487,7 @@ console.log('■ PC（1440×900・マウス）');
     await page.click('#dlg .primary');
     assert(await page.locator('.matbtn[data-mat=steel]').isDisabled(), '鉄が選べてしまう');
     assert(await page.locator('.matbtn[data-mat=cfrp]').isDisabled(), 'カーボンが選べてしまう');
+    assert(await page.locator('.matbtn[data-mat=concrete]').isDisabled(), 'コンクリートが選べてしまう');
     assert(!(await page.locator('.matbtn[data-mat=glulam]').isDisabled()), '集成材が選べない');
     assert((await text(page, '#brief')).includes('🔒'), '帯に縛りが出ない');
   });

@@ -1,7 +1,7 @@
 // 計算ロジックの検証（node tests/solver.test.mjs で実行）
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
-import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
+import { MATERIALS, VEHICLES, G, MISSIONS, SPANS, memberProps } from '../js/data.js';
 import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition, roadComplete } from '../js/model.js';
 import { planFreehand, applyFreehand, attachPoint } from '../js/freehand.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf, explainUnstable } from '../js/sim.js';
@@ -125,7 +125,7 @@ test('風: 水平反力の合計 = 風の力', () => {
 console.log('■ プリセットと学習上の挙動');
 const cond0 = { rain: 0, wind: 0, speed: 6 };
 for (const p of PRESETS.filter(p => p.id !== 'empty')) {
-  for (const mat of ['wood', 'glulam', 'steel', 'cfrp']) {
+  for (const mat of Object.keys(MATERIALS)) {
     const d = presetDesign(p.id, 20, mat);
     const st = staticCheck(d, cond0, { buckling: true });
     const lim = estimateLimit(d, cond0, VEHICLES[4], { buckling: true });
@@ -429,6 +429,40 @@ test('引っぱり・押し：試験中に負荷率が最大だったときの�
   const top = d.members.filter(m => getNode(d, m.a).y > 0 && getNode(d, m.b).y > 0);
   assert.ok(top.length && top.every(m => s.peakN.get(m.id) < 0), '上の横の部材は押されるはず');
   assert.equal(s.peakN.size, d.members.length);
+});
+
+console.log('■ コンクリート');
+test('引っぱりの強さは押す力の1/10。ほかの材料はどちらも同じ', () => {
+  for (const k of Object.keys(MATERIALS)) {
+    const p = memberProps(k, 2);
+    close(p.capTension / p.capCrush, k === 'concrete' ? 0.1 : 1, 1e-9, k);
+  }
+});
+test('同じ100 kNでも、押すと耐え、引っぱると切れる', () => {
+  const run = fx => analyze({
+    nodes: [{ id: 'a', x: 0, y: 0, support: 'pin' }, { id: 'b', x: 3, y: 0, support: 'roller' }],
+    members: [{ id: 'm', a: 'a', b: 'b', mat: 'concrete' }],
+  }, new Map([['b', [fx, 0]]]), {}).members.get('m');
+  const push = run(-100), pull = run(100);
+  close(push.ratio, 100 / 480, 1e-6); assert.equal(push.mode, 'crush');
+  close(pull.ratio, 100 / 48, 1e-6); assert.equal(pull.mode, 'tension');
+});
+test('難しさ：サンプルを全部コンクリートにしても、どの依頼でも★3はとれない', () => {
+  for (const m of MISSIONS) for (const p of PRESETS.filter(p => !['empty', 'deck', 'frame'].includes(p.id))) {
+    const d = applyMissionRules(presetDesign(p.id, m.span, 'concrete'), m);
+    const ok = runSim(d, missionVehicle(m), missionVehicle(m).t, { ...cond0, rain: m.rain, wind: m.wind, windDir: m.windDir }).outcome;
+    const r = evaluateSubmission(d, m, ok);
+    assert.ok(r.stars < 3, `${m.id} ${p.id}: ${r.total}点`);
+  }
+});
+test('難しさ：Lv4 の回答例で、アーチ中央の押される部材だけコンクリートにすると点が上がる。ただし95点には届かない', () => {
+  const m = mission('logistics'), d = answerDesign('logistics');
+  const steels = d.members.filter(x => x.mat === 'steel');
+  const gain = steels.map(x => { x.mat = 'concrete'; const t = evaluateSubmission(d, m, 'success').total; x.mat = 'steel'; return t - getAnswer('logistics').score; });
+  assert.ok(gain.some(g => g > 0) && gain.some(g => g < 0), gain.join());
+  steels.forEach((x, i) => { if (gain[i] > 0) x.mat = 'concrete'; });
+  const t = evaluateSubmission(d, m, 'success').total;
+  assert.ok(t > getAnswer('logistics').score && t < 95, t + '点');
 });
 
 console.log('■ 手描きの区切り方');

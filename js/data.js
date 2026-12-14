@@ -6,6 +6,7 @@ export const G = 9.81; // 重力加速度 m/s²
 /**
  * E: ヤング率 [kN/m²]
  * fa: 許容応力度 [kN/m²]
+ * ft: 引っぱりの許容応力度 [kN/m²]（押す力と引っぱる力で強さがちがう材料だけに書く。なければ fa と同じ）
  * A: 断面積 [m²]
  * r: 断面二次半径 [m]（座屈計算に使用。I = A·r²）
  * density: 密度 [kg/m³]
@@ -38,6 +39,13 @@ export const MATERIALS = {
     stars: { strength: 4, light: 5, cheap: 1 },
     desc: '軽くて引っぱる力に非常に強い先端材料。細いので押されると座屈しやすく、価格もとても高い。',
   },
+  // 鉄筋の入っていないコンクリート。引っぱりの強さは押す力の1/10とする
+  concrete: {
+    key: 'concrete', name: 'コンクリート', color: '#9a958a',
+    E: 2.5e7, fa: 12000, ft: 1200, A: 0.04, r: 0.0577, density: 2400, costPerM: 1.6, life: 60, rainSens: 0.1,
+    stars: { strength: 2, light: 1, cheap: 3 },
+    desc: '押す力には強いが、引っぱる力にはとても弱く、すぐに割れる。とても重い。実際の橋では、中に鉄筋を入れて弱点を補う。',
+  },
 };
 
 export const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -50,7 +58,7 @@ export function memberProps(matKey, L) {
     mass,
     weightKN: mass * G / 1000,                // kN
     cost: m.costPerM * L,                     // 万円
-    capTension: m.fa * m.A,                   // kN
+    capTension: (m.ft ?? m.fa) * m.A,         // kN
     capCrush: m.fa * m.A,                     // kN（圧縮・材料強度）
     capBuckle: Math.PI ** 2 * m.E * m.A * m.r * m.r / (L * L), // kN（オイラー座屈・両端ピン）
   };
