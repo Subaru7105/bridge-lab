@@ -2,7 +2,7 @@
 import { MATERIALS, MATERIAL_KEYS, VEHICLES, SPANS, MISSIONS, memberProps } from './data.js';
 import {
   presetDesign, emptyDesign, cloneDesign, getNode, addNode, addMember, canAddMember, removeMember, removeNode,
-  isValidPosition, designStats, roadCoverage, roadComplete, memberLength, PRESETS, MAX_MEMBER_LENGTH,
+  isValidPosition, designStats, roadCoverage, roadComplete, memberLength, PRESETS, presetChoices, MAX_MEMBER_LENGTH,
 } from './model.js';
 import { Simulation, staticCheck, estimateLimit, explainUnstable, BREAK_LABEL } from './sim.js';
 import { planFreehand, applyFreehand, attachPoint } from './freehand.js';
@@ -99,8 +99,6 @@ function buildUI() {
     return `<button class="matbtn" role="radio" data-mat="${k}"><span class="dot" style="background:${m.color}"></span>${m.name}</button>`;
   }).join('');
   $('vehicleSelect').innerHTML = VEHICLES.map((v, i) => `<option value="${i}">${v.name}（${v.t} t）</option>`).join('');
-  $('presetSelect').innerHTML = '<option value="">🏛 構造サンプル…</option>' +
-    PRESETS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
   $('spanSelect').innerHTML = SPANS.map(s => `<option value="${s}">谷の幅 ${s} m</option>`).join('');
 }
 
@@ -962,6 +960,8 @@ function syncCondUI() {
 }
 
 function applyMode() {
+  $('presetSelect').innerHTML = '<option value="">🏛 構造サンプル…</option>' +
+    presetChoices(state.mode === 'mission').map(p => `<option value="${p.id}">${p.name}</option>`).join('');
   const m = currentMission();
   document.body.classList.toggle('mission', !!m);
   $('missionBtn').textContent = m ? `📋 Lv${m.level} ${m.title}` : '📋 依頼を選ぶ';

@@ -268,6 +268,19 @@ console.log('■ PC（1440×900・マウス）');
     const d2 = await page.evaluate(() => JSON.parse(localStorage.getItem('bridge-lab-v2')).design);
     assert(d2.members.every(m => m.mat === 'wood'), '1回の「戻る」で木材にもどらない');
   });
+  await test('構造サンプル：曲弦トラスはフリー設計だけで選べ、ハウトラスは出ない。行き来しても正しく切りかわる', async () => {
+    const ids = () => page.$$eval('#presetSelect option', o => o.map(x => x.value).filter(Boolean).join());
+    const free = 'warren,pratt,curved,arch,frame,deck,empty';
+    assert(await ids() === free, 'フリー設計：' + await ids());
+    await page.selectOption('#presetSelect', 'curved');
+    assert((await text(page, '#toast')).includes('中央を高くした形'), await text(page, '#toast'));
+    assert((await text(page, '#result')).includes('準備OK'), await text(page, '#result'));
+    await page.click('#missionBtn'); await page.click('#dlg [data-arg=park]'); await page.click('#dlg .primary');
+    assert(await ids() === 'warren,pratt,arch,frame,deck,empty', '依頼：' + await ids());
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=free]');
+    assert(await ids() === free, 'フリー設計にもどったあと：' + await ids());
+    await page.selectOption('#presetSelect', 'warren');
+  });
   await test('コンクリート：引っぱりと押しの強さが別々に出る。全部コンクリートだと壊れ、引っぱりに弱いと説明が出る', async () => {
     await page.click('.matbtn[data-mat=concrete]');
     const info = await text(page, '#matinfo');

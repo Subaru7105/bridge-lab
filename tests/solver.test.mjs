@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS, memberProps } from '../js/data.js';
-import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition, roadComplete } from '../js/model.js';
+import { presetDesign, PRESETS, presetChoices, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition, roadComplete } from '../js/model.js';
 import { planFreehand, applyFreehand, attachPoint } from '../js/freehand.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf, explainUnstable } from '../js/sim.js';
 import {
@@ -404,7 +404,7 @@ test('先生用コード：空白・全角・大文字を気にせずくらべ�
 });
 
 test('サンプルのまま（材料も1種類）は見分けられる。形か材料を変えれば「工夫あり」。回答例はどれもサンプルと違う', () => {
-  for (const p of ['warren', 'pratt', 'howe', 'arch']) assert.equal(isPlainSample(presetDesign(p, 12, 'wood')), true, p);
+  for (const p of ['warren', 'pratt', 'howe', 'curved', 'arch']) assert.equal(isPlainSample(presetDesign(p, 12, 'wood')), true, p);
   const mix = presetDesign('pratt', 20, 'glulam'); mix.members[5].mat = 'steel';
   assert.equal(isPlainSample(mix), false);
   const moved = presetDesign('pratt', 20, 'glulam'); moved.nodes.find(n => !n.anchor && n.y > 0).y += 0.5;
@@ -430,6 +430,32 @@ test('引っぱり・押し：試験中に負荷率が最大だったときの�
   const top = d.members.filter(m => getNode(d, m.a).y > 0 && getNode(d, m.b).y > 0);
   assert.ok(top.length && top.every(m => s.peakN.get(m.id) < 0), '上の横の部材は押されるはず');
   assert.equal(s.peakN.size, d.members.length);
+});
+
+console.log('■ 構造サンプルの選び方');
+test('ハウトラスは選べない。曲弦トラスはフリー設計だけで選べる', () => {
+  const ids = inMission => presetChoices(inMission).map(p => p.id);
+  assert.deepEqual(ids(false), ['warren', 'pratt', 'curved', 'arch', 'frame', 'deck', 'empty']);
+  assert.deepEqual(ids(true), ['warren', 'pratt', 'arch', 'frame', 'deck', 'empty']);
+});
+test('曲弦トラス：どの谷の幅でも安定し、中央がいちばん高く、左右対称', () => {
+  for (const span of SPANS) {
+    const d = presetDesign('curved', span, 'steel');
+    assert.ok(staticCheck(d, cond0, { buckling: true }).ok, `${span} m`);
+    const top = d.nodes.filter(n => !n.anchor && n.y > 0).sort((a, b) => a.x - b.x);
+    assert.ok(Math.max(...top.map(n => n.y)) > top[0].y + 0.5, `${span} m：弓形になっていない`);
+    top.forEach((n, i) => close(n.y, top[top.length - 1 - i].y, 1e-6));
+    for (const n of top) assert.ok(isValidPosition(d, n.x, n.y));
+  }
+});
+test('曲弦トラス：24 m・28 m の鉄の橋では、プラットより重い車に耐え、コストの差は5%以内', () => {
+  for (const span of [24, 28]) {
+    const [a, b] = ['pratt', 'curved'].map(id => presetDesign(id, span, 'steel'));
+    const [la, lb] = [a, b].map(d => estimateLimit(d, cond0, VEHICLES[4], { buckling: true }).limitT);
+    const [ca, cb] = [a, b].map(d => designStats(d).cost);
+    console.log(`     ${span} m：限界 ${la.toFixed(1)} t → ${lb.toFixed(1)} t、費用 ${ca.toFixed(0)} → ${cb.toFixed(0)} 万円`);
+    assert.ok(lb > la * 1.05 && Math.abs(cb / ca - 1) <= 0.05);
+  }
 });
 
 console.log('■ コンクリート');

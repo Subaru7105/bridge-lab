@@ -128,8 +128,8 @@ function panelInfo(span) {
   return { n, p, h };
 }
 
-function buildDeck(d, mat) {
-  const { n, p } = panelInfo(d.span);
+function buildDeck(d, mat, n = panelInfo(d.span).n) {
+  const p = d.span / n;
   const b = ['L1'];
   for (let i = 1; i < n; i++) b.push(addNode(d, i * p, 0));
   b.push('R1');
@@ -148,6 +148,11 @@ const PRESET_BUILDERS = {
   },
   pratt(d, mat) { trussWithVerticals(d, mat, 'pratt'); },
   howe(d, mat) { trussWithVerticals(d, mat, 'howe'); },
+  curved(d, mat) {
+    // プラットとくらべられるよう、区切りの数はそろえ、中央だけ 1 m 高くする（3区間では弓形にならないので4区間にする）
+    const { n, h } = panelInfo(d.span);
+    trussWithVerticals(d, mat, 'pratt', Math.max(4, n), u => (h + 1) * (1 - 0.6 * u * u));
+  },
   arch(d, mat) {
     const { n, p } = panelInfo(d.span);
     const b = buildDeck(d, mat);
@@ -180,11 +185,12 @@ const PRESET_BUILDERS = {
   },
 };
 
-function trussWithVerticals(d, mat, type) {
-  const { n, p, h } = panelInfo(d.span);
-  const b = buildDeck(d, mat);
+/** 縦の部材があるトラス。heightAt(u) は上の節点の高さ（u = 中央で 0、両端で ±1） */
+function trussWithVerticals(d, mat, type, n = panelInfo(d.span).n, heightAt = () => panelInfo(d.span).h) {
+  const p = d.span / n;
+  const b = buildDeck(d, mat, n);
   const t = [null];
-  for (let i = 1; i < n; i++) t.push(addNode(d, i * p, h));
+  for (let i = 1; i < n; i++) t.push(addNode(d, i * p, heightAt(2 * i / n - 1)));
   for (let i = 1; i < n - 1; i++) addMember(d, t[i], t[i + 1], mat);
   for (let i = 1; i < n; i++) addMember(d, b[i], t[i], mat);
   addMember(d, b[0], t[1], mat);
@@ -196,15 +202,21 @@ function trussWithVerticals(d, mat, type) {
   }
 }
 
+// freeOnly: フリー設計だけで選べる（依頼では自分で描いて試してほしい形）
+// retired: もう選べない。前に作った橋を「サンプルのまま」と見分けるためだけに残す
 export const PRESETS = [
   { id: 'warren', name: 'ワーレントラス（標準）', note: '正三角形に近い三角形を並べた形。' },
   { id: 'pratt', name: 'プラットトラス', note: '縦の部材と、中央へ下がる斜めの部材。' },
-  { id: 'howe', name: 'ハウトラス', note: 'プラットと斜めの向きが逆。' },
+  { id: 'howe', name: 'ハウトラス', note: 'プラットと斜めの向きが逆。', retired: true },
+  { id: 'curved', name: '曲弦トラス（上が弓形）', note: '大きな力がかかる中央を高くした形。プラットトラスとくらべてみよう。', freeOnly: true },
   { id: 'arch', name: 'アーチ橋（上路式）', note: '下のアーチで支え、崖の中腹の支点を使う。' },
   { id: 'frame', name: '四角形だけ（斜めの部材なし）', note: '三角形がないとどうなるか試す例。' },
   { id: 'deck', name: '道路だけ', note: '道路面の部材だけを並べた例。' },
   { id: 'empty', name: '何もない状態から作る', note: '' },
 ];
+
+/** 選べるサンプル（依頼のときは、フリー設計だけのものをのぞく） */
+export function presetChoices(inMission) { return PRESETS.filter(p => !p.retired && !(inMission && p.freeOnly)); }
 
 export function presetDesign(id, span = 20, mat = 'wood') {
   const d = emptyDesign(span);
