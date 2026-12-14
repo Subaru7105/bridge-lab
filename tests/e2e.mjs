@@ -385,6 +385,8 @@ console.log('■ PC（1440×900・マウス）');
     assert(/\d+ \/ 100/.test(total), '点数が出ない: ' + total);
     assert((await text(page, '#dlg .estars')).includes('★'), '星が出ない');
     assert((await text(page, '#dlg')).includes('耐用年数'), '耐用年数が出ない');
+    const story = await text(page, '#dlg .story');
+    assert(story.includes('本物の橋では？') && story.includes('三角形') && story.includes('試してみよう'), '「本物の橋では？」が出ない: ' + story);
     const v = await axeCheck(page);
     assert(v.length === 0, '評価画面のアクセシビリティ: ' + v.join('\n        '));
     await page.click('#dlg [data-act=list]');

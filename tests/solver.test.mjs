@@ -12,6 +12,7 @@ import {
 import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, hasCrown, isPlainSample, checkTeacherCode } from '../js/answers.js';
 const getNodeSupport = (d, id) => getNode(d, id).support;
 import { buildLoads } from '../js/loads.js';
+import { STORIES, getStory } from '../js/stories.js';
 
 let pass = 0;
 function test(name, fn) {
@@ -463,6 +464,61 @@ test('難しさ：Lv4 の回答例で、アーチ中央の押される部材だ�
   steels.forEach((x, i) => { if (gain[i] > 0) x.mat = 'concrete'; });
   const t = evaluateSubmission(d, m, 'success').total;
   assert.ok(t > getAnswer('logistics').score && t < 95, t + '点');
+});
+
+console.log('■ 本物の橋では？');
+const SAMPLES = ['warren', 'pratt', 'howe', 'arch'];
+test('基本の依頼（Lv1〜5）だけにあり、3つ合わせて150字まで。出典がある', () => {
+  for (const m of MISSIONS) {
+    const s = getStory(m.id);
+    assert.equal(!!s, m.level <= 5, m.id);
+    if (!s) continue;
+    const n = s.ask.length + s.fact.length + s.next.length;
+    assert.ok(n <= 150, `${m.id}: ${n}字`);
+    assert.match(s.source, /^https:\/\//);
+  }
+  assert.equal(Object.keys(STORIES).length, 5);
+});
+test('「次に試すこと」がそのとおりになる：Lv1 は斜めの部材を1本消すと不安定になる（トラスのサンプル）', () => {
+  for (const p of ['warren', 'pratt', 'howe']) {
+    const d = presetDesign(p, 12, 'wood');
+    const slant = d.members.filter(m => { const a = getNode(d, m.a), b = getNode(d, m.b); return a.x !== b.x && a.y !== b.y; });
+    assert.ok(slant.length > 0);
+    for (const x of slant) {
+      const e = { ...d, members: d.members.filter(y => y !== x) };
+      assert.equal(staticCheck(e, cond0, { buckling: true }).ok, false, p);
+    }
+  }
+});
+test('「次に試すこと」がそのとおりになる：Lv2 は力の小さい1本を天然木材にしても受け取ってもらえ、橋全体の耐用年数が10年以上縮む', () => {
+  const m = mission('farm'), v = missionVehicle(m), cond = { ...cond0, rain: m.rain, wind: m.wind, windDir: m.windDir };
+  for (const p of SAMPLES) {
+    const d = presetDesign(p, m.span, 'glulam');
+    const before = evaluateSubmission(d, m, runSim(d, v, v.t, cond).outcome);
+    const r = demandRatios(d, cond, v, v.t, { buckling: true }).ratios;
+    d.members.reduce((a, b) => (r.get(b.id) < r.get(a.id) ? b : a)).mat = 'wood';
+    const after = evaluateSubmission(d, m, runSim(d, v, v.t, cond).outcome);
+    assert.ok(before.accepted && after.accepted, p);
+    assert.ok(before.metrics.life - after.metrics.life >= 10, p);
+  }
+});
+test('「次に試すこと」がそのとおりになる：Lv4 はいちばん押される1本をコンクリートにしても渡れ、引っぱられる1本だと壊れる', () => {
+  const m = mission('logistics'), v = missionVehicle(m), cond = { ...cond0, rain: m.rain, wind: m.wind, windDir: m.windDir };
+  for (const make of [() => answerDesign(m.id), ...SAMPLES.map(p => () => presetDesign(p, m.span, 'steel'))]) {
+    const s = runSim(make(), v, v.t, cond);
+    const swap = sign => {
+      const d = make(), n = x => sign * (s.peakN.get(x.id) ?? 0);
+      d.members.reduce((a, b) => (n(b) > n(a) ? b : a)).mat = 'concrete';
+      return runSim(d, v, v.t, cond).outcome;
+    };
+    assert.equal(swap(-1), 'success'); assert.notEqual(swap(1), 'success');
+  }
+});
+test('「次に試すこと」がそのとおりになる：Lv5 は木のサンプルなら、詳細設定の重さ（1〜30 t）の中で壊れる', () => {
+  for (const p of SAMPLES) {
+    assert.equal(runSim(presetDesign(p, 20, 'wood'), VEHICLES[0], 1).outcome, 'success', p);
+    assert.notEqual(runSim(presetDesign(p, 20, 'wood'), VEHICLES[0], 30).outcome, 'success', p);
+  }
 });
 
 console.log('■ 手描きの区切り方');

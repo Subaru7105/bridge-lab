@@ -12,6 +12,7 @@ import {
   isChallenge, challengeUnlocked, allowedMaterials, applyMissionRules, ruleChecks,
 } from './mission.js';
 import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, hasCrown, isPlainSample, checkTeacherCode } from './answers.js';
+import { getStory } from './stories.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('bridgeCanvas');
@@ -1188,6 +1189,12 @@ function showSubmitPrompt() {
 }
 
 /** 依頼主の評価（点数・星・コメント） */
+/** 「本物の橋では？」の短い話。受け取ってもらえたときだけ、採点の下に出す */
+function storyBox(m) {
+  const s = getStory(m.id);
+  return s ? `<section class="story" aria-labelledby="storyHead"><h3 id="storyHead">🌉 本物の橋では？</h3>
+    <p class="ask">${s.ask}</p><p>${s.fact}</p><p class="next"><b>試してみよう</b>${s.next}</p></section>` : '';
+}
 function showEvaluation() {
   const m = currentMission(); if (!m) return;
   const r = evaluateSubmission(state.design, m, sim.outcome, { buckling: true });
@@ -1218,6 +1225,7 @@ function showEvaluation() {
     <p class="muted">※点数・安全率・耐用年数は授業用のかんたんな目安です。実際の橋の安全や寿命を保証するものではありません。</p>
     ${beats && plain ? `<p class="ansgoal">💡 回答例（${target} 点）より高い点です！ ただし構造サンプルのままなので、👑はつきません。形や材料を自分で工夫して、${target + 1} 点以上をめざそう。</p>` : ''}
     ${r.accepted && !beats ? `<p class="ansgoal">💡 回答例（${target} 点）が見られます。${target + 1} 点以上で「👑 回答例ごえ」！</p>` : ''}
+    ${r.accepted ? storyBox(m) : ''}
     <div class="btnrow"><button data-act="close">🔧 直して再提出</button>${answerButton(m)}
       ${next ? `<button class="primary" data-act="pick" data-arg="${next.id}">➡ 次の依頼へ（Lv${next.level}）</button>` : ''}
       <button data-act="list">📋 依頼一覧</button></div>`);
