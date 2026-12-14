@@ -11,6 +11,7 @@ import {
   getMission, missionVehicle, missionCond, evaluateSubmission,
   isChallenge, challengeUnlocked, allowedMaterials, applyMissionRules, ruleChecks,
 } from './mission.js';
+import { makeCode, readCode } from './handoff.js';
 import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, hasCrown, isPlainSample, checkTeacherCode } from './answers.js';
 import { getStory } from './stories.js';
 
@@ -1040,7 +1041,7 @@ function showMissionList() {
     ${open ? `<p class="muted">それぞれ、新しい「縛り」があります。</p><div class="mlist">${challenge.map(missionCard).join('')}</div>`
       : `<p class="locked">🔒 Lv${last.level}「${last.title}」で★1以上をとると、もっとむずかしい依頼に挑戦できます。</p>`}
     <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>
-    <div class="teacherrow"><button class="subtle" data-act="wipe">🧹 はじめからにする</button>${state.teacher ? '<span class="on">🔑 先生モード中：すべての回答例を見られます</span><button class="subtle" data-act="teacher-off">終わる</button>'
+    <div class="teacherrow"><button class="subtle" data-act="handoff">🎫 引き継ぎコード</button><button class="subtle" data-act="wipe">🧹 はじめからにする</button>${state.teacher ? '<span class="on">🔑 先生モード中：すべての回答例を見られます</span><button class="subtle" data-act="teacher-off">終わる</button>'
       : '<button class="subtle" data-act="teacher">🔑 先生用</button>'}</div>`);
 }
 
@@ -1143,13 +1144,46 @@ function drawAnswer({ renderer: rd, sim: s, design, mission }, dt) {
 function showWipe() {
   openDialog(dlgHead('🧹 はじめからにする') + `<p>この端末に残っている、次のものを<b>全部消します</b>。消すと元にもどせません。</p>
     <ul class="resetlist"><li>すべての依頼とフリー設計の橋</li><li>点数と★、👑の記録</li><li>試験の記録</li></ul>
-    <p class="muted">次の人に端末を渡すときに使います。残したい橋や点数があれば、先に画面を写しておきましょう。</p>
-    <div class="btnrow"><button class="primary" data-act="list">やめる</button><button class="danger" data-act="wipe-ok">全部消してはじめる</button></div>`);
+    <p class="muted">次の人に端末を渡すときに使います。点数と★、👑は「引き継ぎコード」で残せます。残したい橋があれば、先に画面を写しておきましょう。</p>
+    <div class="btnrow"><button data-act="handoff">🎫 引き継ぎコード</button><button class="primary" data-act="list">やめる</button><button class="danger" data-act="wipe-ok">全部消してはじめる</button></div>`);
 }
 function wipeAll() {
   state.wiping = true;
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(ADV_KEY); } catch { /* 保存できない環境では、読み込み直すだけ */ }
   location.reload();
+}
+
+/** 引き継ぎコード：点数・★・👑を、別の端末で続けられるようにする。橋の形は入らない */
+function showHandoff(msg = '', typed = '') {
+  const code = makeCode(state.progress);
+  openDialog(dlgHead('🎫 引き継ぎコード') + `<p>別の端末で、点数と★、👑の続きからはじめられます。<b>橋の図は引き継がれません。</b></p>
+    <h3 class="mhead">この端末のコード</h3>
+    ${code ? `<p class="handcode" id="handCode">${code}</p><p class="muted">ワークシートやノートに書き写しておきましょう。点数が変わると、コードも変わります。</p>`
+      : '<p class="muted">まだ点数がありません。依頼主に橋を受け取ってもらうと、ここにコードが出ます。</p>'}
+    <h3 class="mhead">コードを入れて続きからはじめる</h3>
+    <form id="handForm" class="teacherform"><label for="handInput">コード</label>
+      <input id="handInput" autocomplete="off" autocapitalize="characters" spellcheck="false" ${msg ? 'aria-describedby="handMsg" aria-invalid="true"' : ''}>
+      <button class="primary">たしかめる</button></form>
+    <p class="ngtext" id="handMsg" role="alert">${msg}</p>
+    <div class="btnrow"><button data-act="list">📋 依頼一覧にもどる</button></div>`);
+  $('handInput').value = typed;
+  if (msg || !code) $('handInput').focus();
+  $('handForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = $('handInput').value, r = readCode(input);
+    if (r.ok) confirmHandoff(r.progress); else showHandoff(r.msg, input);
+  });
+}
+/** 入れたコードの中身を見せて、置きかえてよいか確かめる */
+function confirmHandoff(progress) {
+  const has = Object.keys(state.progress).length > 0;
+  openDialog(dlgHead('🎫 この記録ではじめますか？') + `<ul class="resetlist">${MISSIONS.filter(m => progress[m.id]).map(m => {
+    const p = progress[m.id];
+    return `<li>Lv${m.level}　${starText(p.stars)}　${p.best}点${p.crown ? '　<span role="img" aria-label="回答例ごえ">👑</span>' : ''}</li>`;
+  }).join('')}</ul>
+    ${has ? '<p class="ngtext"><b>いまこの端末にある点数と★、👑は消えて、上の記録に置きかわります。</b></p>' : ''}
+    <div class="btnrow"><button data-act="handoff">やめる</button><button class="primary" id="handOk">この記録ではじめる</button></div>`);
+  $('handOk').addEventListener('click', () => { state.progress = progress; save(); showMissionList(); });
 }
 
 /** 先生用コードの入力 */
@@ -1243,6 +1277,7 @@ function bindMission() {
     else if (act === 'submit') showEvaluation();
     else if (act === 'answer') showAnswer();
     else if (act === 'answer-run') runAnswer();
+    else if (act === 'handoff') showHandoff();
     else if (act === 'wipe') showWipe();
     else if (act === 'wipe-ok') wipeAll();
     else if (act === 'teacher') showTeacher();

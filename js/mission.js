@@ -88,6 +88,9 @@ export function lifeRate(years, want) {
   return 0.6 + 0.4 * clamp01((x - 1) / 0.5);                                   // 希望ちょうど → 6割、1.5倍以上 → 満点
 }
 
+/** 受け取ってもらえた橋の点数 → ★の数 */
+export function starsFor(total) { return total >= 85 ? 3 : total >= 65 ? 2 : 1; }
+
 /**
  * 提出された橋を依頼主が評価する。
  * outcome: テスト走行の結果（success / damaged / collapsed / fell / unstable）
@@ -118,7 +121,7 @@ export function evaluateSubmission(d, mission, outcome, opts = { buckling: true 
     ? { safety: Math.round(w.safety * rates.safety), cost: Math.round(w.cost * rates.cost), life: Math.round(w.life * rates.life) }
     : { safety: 0, cost: 0, life: 0 };
   const total = scores.safety + scores.cost + scores.life;
-  const stars = !accepted ? 0 : total >= 85 ? 3 : total >= 65 ? 2 : 1;
+  const stars = accepted ? starsFor(total) : 0;
   return { accepted, reasons, metrics, rates, scores, total, stars, comments: comments(mission, accepted, reasons, metrics, rates, outcome) };
 }
 
