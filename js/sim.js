@@ -127,6 +127,7 @@ export class Simulation {
     this.carX = null;
     this.broken = new Map();
     this.envelope = new Map();
+    this.peakN = new Map(); // 部材ID → 負荷率が最大だったときの力（引っぱりが正）
     this.current = null;
     this.maxRatio = 0;
     this.maxRatioId = null;
@@ -180,6 +181,13 @@ export class Simulation {
     }
   }
 
+  /** 試験中の最大の負荷率と、そのときの力を覚える */
+  recordPeak(id, mr) {
+    if (mr.ratio < (this.envelope.get(id) ?? -1)) return;
+    this.envelope.set(id, mr.ratio);
+    this.peakN.set(id, mr.N);
+  }
+
   excluded() { return new Set(this.broken.keys()); }
 
   evaluate() {
@@ -199,13 +207,13 @@ export class Simulation {
       if (res.maxRatio >= 1) {
         const id = res.maxRatioId, mr = res.members.get(id);
         this.broken.set(id, { mode: mr.mode, ratio: mr.ratio, carX: this.carX, N: mr.N });
-        this.envelope.set(id, Math.max(this.envelope.get(id) || 0, mr.ratio));
+        this.recordPeak(id, mr);
         this.maxRatio = Math.max(this.maxRatio, mr.ratio);
         this.events.push({ type: 'break', memberId: id, mode: mr.mode, ratio: mr.ratio, carX: this.carX, N: mr.N });
         continue;
       }
       this.current = res;
-      for (const [id, mr] of res.members) this.envelope.set(id, Math.max(this.envelope.get(id) || 0, mr.ratio));
+      for (const [id, mr] of res.members) this.recordPeak(id, mr);
       if (res.maxRatio > this.maxRatio) { this.maxRatio = res.maxRatio; this.maxRatioId = res.maxRatioId; }
       this.maxDisp = Math.max(this.maxDisp, res.maxDisp);
       if (gap) { this.startCarFall(); }

@@ -106,6 +106,18 @@ export function roadCoverage(d, excluded = new Set()) {
   return gaps.filter(g => g[1] > g[0] + 0.01 && g[0] < d.span);
 }
 
+/**
+ * 車が通れる道路が、端から端までできているか。
+ * アーチや斜めの部材を道路面として描いただけのときは、急すぎるので数えない
+ */
+export function roadComplete(d) {
+  const steep = new Set(d.members.filter(m => {
+    const a = getNode(d, m.a), b = getNode(d, m.b);
+    return Math.abs(b.y - a.y) > 0.5 * Math.abs(b.x - a.x);
+  }).map(m => m.id));
+  return roadCoverage(d, steep).length === 0;
+}
+
 function round3(v) { return Math.round(v * 1000) / 1000; }
 
 // ---------------- プリセット ----------------

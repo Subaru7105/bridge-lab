@@ -241,12 +241,14 @@ console.log('■ PC（1440×900・マウス）');
     const t = await text(page, '#result');
     assert(t.includes('支える部材がありません') && t.includes('三角形を作りましょう'), t);
     assert((await text(page, '#resultShort')).includes('支えのない点'), '橋の図の中に理由が出ない: ' + await text(page, '#resultShort'));
-    await page.locator('#roadToggle').uncheck();
+    assert(!(await page.locator('#roadToggle').isChecked()), '道路がつながっても「道路面」がオフにならない');
+    assert((await text(page, '#toast')).includes('道路が端までつながりました'), 'お知らせが出ない: ' + await text(page, '#toast'));
     await draw([[0, 0], [2, 3], [4, 0.2], [6, 3.2], [8, -0.2], [10, 3], [12, 0]]);
     await draw([[2, 3], [10, 3]]);
     assert(+(await text(page, '#statCount')) === 11, '部材数 ' + await text(page, '#statCount'));
     assert((await text(page, '#result')).includes('準備OK'), await text(page, '#result'));
-    await page.click('#clearBtn'); await page.locator('#roadToggle').check();
+    await page.click('#clearBtn');
+    assert(await page.locator('#roadToggle').isChecked(), '全消去しても「道路面」がオンにもどらない');
     await page.click('#missionBtn'); await page.click('#dlg [data-act=free]');
   });
   await test('材料を変えると「今ある部材もすべて変える」ボタンが出て、押すと全部変わる', async () => {
@@ -272,7 +274,7 @@ console.log('■ PC（1440×900・マウス）');
     const P = await toScreen(page);
     const drag = async (a, b) => { await page.mouse.move(P(...a).x, P(...a).y); await page.mouse.down(); await page.mouse.move(P(...b).x, P(...b).y, { steps: 6 }); await page.mouse.up(); };
     for (let x = 0; x < 20; x += 5) await drag([x, 0], [x + 5, 0]);
-    await page.click('#roadToggle');
+    assert(!(await page.locator('#roadToggle').isChecked()), '道路がつながっても「道路面」がオフにならない');
     for (let x = 0; x < 20; x += 5) { await drag([x, 0], [x + 2.5, 3]); await drag([x + 2.5, 3], [x + 5, 0]); }
     for (let x = 2.5; x < 17.5; x += 5) await drag([x, 3], [x + 5, 3]);
     assert(+(await text(page, '#statCount')) === 15, '部材数 ' + await text(page, '#statCount'));
@@ -379,7 +381,7 @@ console.log('■ PC（1440×900・マウス）');
   await test('回答例：★1以上をとった依頼だけ見られる。走らせても、自分の設計は変わらない', async () => {
     if (await page.locator('#resetBtn').isVisible()) await page.click('#resetBtn');
     await page.click('#missionBtn');
-    assert(await page.locator('#dlg [data-arg=park] [aria-label="回答例ごえ"]').count() === 1, '回答例をこえたのに👑が出ない: ' + await text(page, '#dlg [data-arg=park]'));
+    assert(await page.locator('#dlg [data-arg=park] [aria-label="回答例ごえ"]').count() === 0, 'サンプルのままなのに👑がつく');
     await page.click('#dlg [data-arg=farm]');
     assert(await page.locator('#dlg [data-act=answer]').count() === 0, '未提出の依頼の回答例が見えてしまう');
     await page.click('#dlg .primary');
@@ -387,7 +389,7 @@ console.log('■ PC（1440×900・マウス）');
     const before = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('bridge-lab-v2')).design));
     await page.click('#dlg [data-act=answer]');
     const t = await text(page, '#dlg');
-    assert(t.includes('88 点') && t.includes('工夫') && t.includes('天然木材 11本'), t);
+    assert(t.includes('89 点') && t.includes('工夫') && t.includes('天然木材 7本'), t);
     const v = await axeCheck(page);
     assert(v.length === 0, '回答例のアクセシビリティ: ' + v.join('\n        '));
     await page.click('#ansRun');
@@ -395,6 +397,28 @@ console.log('■ PC（1440×900・マウス）');
     assert(await page.locator('#dlg [data-act=submit]').count() === 0, '回答例を提出できてしまう');
     await page.click('#dlg .btnrow [data-act=close]');
     assert(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('bridge-lab-v2')).design)) === before, '自分の設計が変わった');
+  });
+  await test('👑：サンプルの部材を1本ちがう材料にして回答例をこえると、つく', async () => {
+    await page.evaluate(() => {
+      const k = 'bridge-lab-v2', data = JSON.parse(localStorage.getItem(k));
+      const d = data.designs.park; d.members.find(m => !m.road).mat = 'glulam'; data.design = d;
+      localStorage.setItem(k, JSON.stringify(data));
+    });
+    await page.reload(); await page.waitForSelector('#bridgeCanvas');
+    await page.click('#startBtn'); await waitDone(page);
+    await page.click('#dlg [data-act=submit]');
+    assert(await page.locator('#dlg .crown').isVisible(), await text(page, '#dlg'));
+    await page.click('#dlg [data-act=list]');
+    assert(await page.locator('#dlg [data-arg=park] [aria-label="回答例ごえ"]').count() === 1, '一覧に👑が出ない');
+    await page.click('#dlg .dlg-head [data-act=close]');
+  });
+  await test('色分けを「引っぱり・押し」に切りかえられる', async () => {
+    await page.click('[data-color=force]');
+    assert(await page.locator('#legendForce').isVisible() && !(await page.locator('#legendRatio').isVisible()), '凡例が切りかわらない');
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join('\n        '));
+    await page.click('[data-color=ratio]');
+    assert(await page.locator('#legendRatio').isVisible(), '凡例がもどらない');
   });
   await test('先生用コード：ちがうコードは通らず、合えば全部の依頼の回答例を見られる。終わると元にもどる', async () => {
     await page.click('#missionBtn'); await page.click('#dlg [data-act=teacher]');
@@ -491,6 +515,22 @@ console.log('■ PC（1440×900・マウス）');
     const v = await axeCheck(page);
     assert(v.length === 0, v.join('\n        '));
   });
+  await test('はじめからにする：やめると残り、消すと設計・点数・記録がなくなって依頼の一覧から始まる', async () => {
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=wipe]');
+    const v = await axeCheck(page);
+    assert(v.length === 0, v.join('\n        '));
+    await page.click('#dlg .btnrow [data-act=list]');
+    assert((await text(page, '#dlg [data-arg=park]')).includes('点'), 'やめたのに点数が消えた');
+    await page.click('#dlg [data-act=wipe]');
+    await Promise.all([page.waitForNavigation(), page.click('#dlg [data-act=wipe-ok]')]);
+    await page.waitForSelector('#dlg[open]');
+    assert((await text(page, '#dlg [data-arg=park]')).includes('未提出'), '点数が残っている');
+    assert(await page.locator('#dlg .locked').isVisible(), 'チャレンジが開いたまま');
+    await page.click('#dlg [data-arg=park]'); await page.click('#dlg .primary');
+    assert(await text(page, '#statCount') === '0', '前の人の設計が残っている');
+    assert((await text(page, '#history')).includes('試験をすると'), '試験の記録が残っている');
+    await page.click('#missionBtn'); await page.click('#dlg [data-act=free]');
+  });
   await test('最後までコンソールエラーなし', async () => { assert(page.errors.length === 0, page.errors.join(' / ')); });
   await ctx.close();
 }
@@ -539,6 +579,18 @@ console.log('■ スマートフォン（390×844・タッチ）');
     await page.locator('#speed').fill('4');
     await page.tap('#startBtn'); await waitDone(page);
     assert((await text(page, '#result')).includes('渡りきった'), await text(page, '#result'));
+  });
+  await test('色分けの切りかえは試験のあとに出て、設計中は隠れる（中腹の支点にかぶらない）', async () => {
+    assert(await page.locator('[data-color=force]').isVisible(), '試験のあとに切りかえが出ない');
+    await page.tap('#resetBtn');
+    assert(!(await page.locator('[data-color=force]').isVisible()), '設計中も出ている');
+    await page.tap('#missionBtn'); await page.tap('#dlg [data-arg=park]'); await page.tap('#dlg .primary');
+    const P = await toScreen(page, 12), m = await page.locator('#monitor').boundingBox();
+    for (const x of [-0.48, 12.48]) {
+      const q = P(x, -3), r = 14;
+      assert(q.y + r <= m.y || q.x - r >= m.x + m.width || q.x + r <= m.x, `支点 (${Math.round(q.x)}, ${Math.round(q.y)}) に表示がかぶる（上端 ${Math.round(m.y)}）`);
+    }
+    await page.tap('#missionBtn'); await page.tap('#dlg [data-act=free]');
   });
   await test('スクロールしても操作と数値が残り、走行を始めると橋が見える位置に戻る', () => checkStickyHeader(page));
   await test('アクセシビリティ（axe-core, WCAG 2 A/AA）', async () => {

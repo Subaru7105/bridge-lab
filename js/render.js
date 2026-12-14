@@ -26,6 +26,11 @@ export const RATIO_COLORS = [
 ];
 export function ratioColor(r) { return RATIO_COLORS.find(c => r < c.max).color; }
 
+/** 引っぱり・押しの色。赤は「超過・破断」に使っているので避け、色の見え方のちがいに強い青とオレンジにする */
+export const FORCE_COLORS = { tension: '#2563eb', compress: '#ea580c', none: '#94a3b8' };
+/** 力の向きの色。負荷率2%未満は「ほとんど力なし」とする */
+export function forceColor(N, ratio) { return ratio < 0.02 ? FORCE_COLORS.none : N > 0 ? FORCE_COLORS.tension : FORCE_COLORS.compress; }
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -61,7 +66,7 @@ export class Renderer {
   /**
    * s: 描画状態
    * { design, pos(Map), mode:'edit'|'result', ratios(Map), broken(Map), selection, hover, pending,
-   *   preview:{a:[x,y], b:[x,y], ok, len}, car:{pose, vehicle, weightT}, cond, unstableNode, scaleLabel, dt, highlight }
+   *   preview:{a:[x,y], b:[x,y], ok, len}, forces(Map 部材ID→力。渡すと引っぱり・押しで色分けする), car:{pose, vehicle, weightT}, cond, unstableNode, scaleLabel, dt, highlight }
    */
   draw(s) {
     const { ctx } = this;
@@ -160,7 +165,7 @@ export class Renderer {
     for (const m of d.members) {
       const a = s.pos.get(m.a), b = s.pos.get(m.b);
       const ax = this.sx(a[0]), ay = this.sy(a[1]), bx = this.sx(b[0]), by = this.sy(b[1]);
-      const w = this.memberWidth(m);
+      let w = this.memberWidth(m);
       const brk = s.broken?.get(m.id);
       if (brk) {
         // 折れた部材：両端から短い破片を描く
@@ -173,7 +178,11 @@ export class Renderer {
       }
       let color = MATERIALS[m.mat].color;
       const ratio = s.ratios?.get(m.id);
-      if (s.mode === 'result' && ratio !== undefined) color = ratioColor(ratio);
+      if (s.mode === 'result' && ratio !== undefined) {
+        color = ratioColor(ratio);
+        // 引っぱり・押しで色分けするときは、力の余裕のなさを太さで表す
+        if (s.forces?.has(m.id)) { color = forceColor(s.forces.get(m.id), ratio); w *= 0.8 + Math.min(1, ratio); }
+      }
       const sel = s.selection?.type === 'member' && s.selection.id === m.id;
       const hov = s.hover?.type === 'member' && s.hover.id === m.id;
       if (sel || hov) {

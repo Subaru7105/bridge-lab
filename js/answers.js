@@ -2,7 +2,7 @@
 // - 「正解」ではなく、85〜90点の設計の例。これをこえると「回答例ごえ」になる
 // - score は evaluateSubmission の結果と同じ値（npm test で確かめている）。
 //   材料や依頼の値を変えたら、ここも直すこと
-import { emptyDesign, addNode, addMember } from './model.js';
+import { emptyDesign, addNode, addMember, getNode, presetDesign, PRESETS } from './model.js';
 import { getMission, applyMissionRules } from './mission.js';
 
 /**
@@ -12,28 +12,28 @@ import { getMission, applyMissionRules } from './mission.js';
  */
 const ANSWERS = {
   park: {
-    score: 88,
-    nodes: [[4, 0], [8, 0], [2, 3], [6, 3], [10, 3]],
-    road: [['L1', 0, 'wood'], [0, 1, 'wood'], [1, 'R1', 'wood']],
-    members: [[2, 3, 'wood'], [3, 4, 'wood'], ['L1', 2, 'wood'], [2, 0, 'wood'], [0, 3, 'wood'], [3, 1, 'wood'], [1, 4, 'wood'], [4, 'R1', 'wood']],
-    lead: '三角形を並べた「ワーレントラス」。全部を天然木材で作っています。',
+    score: 89,
+    nodes: [[6, 0], [3, 5], [9, 5]],
+    road: [['L1', 0, 'wood'], [0, 'R1', 'wood']],
+    members: [[1, 2, 'wood'], ['L1', 1, 'wood'], [1, 0, 'wood'], [0, 2, 'wood'], [2, 'R1', 'wood']],
+    lead: '背の高い三角形を2つならべた、部材7本の橋です。全部を天然木材で作っています。',
     points: [
-      '軽自動車は軽いので、いちばん安い天然木材でも安全率は十分（9倍以上）です。',
+      '軽自動車は軽いので、いちばん安い天然木材でも安全率は十分（6倍以上）です。',
       '四角形を作らず、三角形だけで形を保っています。',
     ],
-    hint: '安全率はあまっています。部材の数や長さを減らせませんか？',
+    hint: '三角形の背が高いぶん、ななめの部材が長くなっています。高さを変えて、部材を短くできませんか？',
   },
   farm: {
-    score: 87,
-    nodes: [[4, 0], [8, 0], [12, 0], [4, 3], [8, 3], [12, 3]],
-    road: [['L1', 0, 'glulam'], [0, 1, 'glulam'], [1, 2, 'glulam'], [2, 'R1', 'glulam']],
-    members: [[3, 4, 'glulam'], [4, 5, 'glulam'], [0, 3, 'glulam'], [1, 4, 'glulam'], [2, 5, 'glulam'], ['L1', 3, 'glulam'], [5, 'R1', 'glulam'], [3, 1, 'glulam'], [1, 5, 'glulam']],
-    lead: '縦と斜めの部材を組み合わせた「プラットトラス」。全部を集成材で作っています。',
+    score: 89,
+    nodes: [[8, 0], [4, 2], [12, 2]],
+    road: [['L1', 0, 'glulam'], [0, 'R1', 'glulam']],
+    members: [[1, 2, 'steel'], ['L1', 1, 'glulam'], [1, 0, 'glulam'], [0, 2, 'glulam'], [2, 'R1', 'glulam']],
+    lead: '大きな三角形を2つならべ、部材を7本だけにした橋です。',
     points: [
       '雨が多い場所なので、天然木材より雨に強い集成材を選んで、30年の希望をこえました。',
-      '押される上側と両端の斜めの部材は4〜5 mにおさえ、座屈しにくくしています。',
+      '上の長い部材（8 m）は押されて座屈しやすいので、ここだけ鉄にしました。',
     ],
-    hint: '力がほとんどかかっていない部材があります。形を変えて、使う長さを減らせませんか？',
+    hint: '鉄の1本がコストを上げています。長い部材が「押される」のではなく「引っぱられる」形にできませんか？',
   },
   town: {
     score: 90,
@@ -153,6 +153,22 @@ export function answerUnlocked(progress, id, teacher = false) {
 }
 /** 回答例の点をこえたか（同じ点は、こえたことにしない） */
 export function beatsAnswer(id, total) { return (total ?? 0) > ANSWERS[id].score; }
+
+/** 部材の位置だけを取り出した文字列（描いた順番や、道路・材料のちがいは見ない） */
+function shapeOf(d) {
+  const at = id => { const n = getNode(d, id); return `${n.x.toFixed(1)},${n.y.toFixed(1)}`; };
+  return d.members.map(m => [at(m.a), at(m.b)].sort().join('-')).sort().join(' ');
+}
+/** 構造サンプルと同じ形で、材料も1種類だけか（＝自分の工夫がまだ入っていない） */
+export function isPlainSample(d) {
+  if (!d.members.length || new Set(d.members.map(m => m.mat)).size > 1) return false;
+  const shape = shapeOf(d);
+  return PRESETS.some(p => shapeOf(presetDesign(p.id, d.span)) === shape);
+}
+/** 依頼の記録に「回答例ごえ」がついているか。この印を記録する前のデータは、点数だけで決める */
+export function hasCrown(id, record) {
+  return record ? record.crown ?? beatsAnswer(id, record.best) : false;
+}
 
 // 先生用コードは、公開しているソースに読める形で書かないよう、SHA-256 の値だけを置く。
 // サーバーのないアプリなので「かんたんな目かくし」であり、回答例を本当に隠す力はない。

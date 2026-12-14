@@ -2,7 +2,7 @@
 import { MATERIALS, MATERIAL_KEYS, VEHICLES, SPANS, MISSIONS, memberProps } from './data.js';
 import {
   presetDesign, emptyDesign, cloneDesign, getNode, addNode, addMember, canAddMember, removeMember, removeNode,
-  isValidPosition, designStats, roadCoverage, memberLength, PRESETS, MAX_MEMBER_LENGTH,
+  isValidPosition, designStats, roadCoverage, roadComplete, memberLength, PRESETS, MAX_MEMBER_LENGTH,
 } from './model.js';
 import { Simulation, staticCheck, estimateLimit, explainUnstable, BREAK_LABEL } from './sim.js';
 import { planFreehand, applyFreehand, attachPoint } from './freehand.js';
@@ -11,7 +11,7 @@ import {
   getMission, missionVehicle, missionCond, evaluateSubmission,
   isChallenge, challengeUnlocked, allowedMaterials, applyMissionRules, ruleChecks,
 } from './mission.js';
-import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, checkTeacherCode } from './answers.js';
+import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, hasCrown, isPlainSample, checkTeacherCode } from './answers.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('bridgeCanvas');
@@ -41,6 +41,8 @@ const state = {
   buckling: true,
   scale: 50,
   showRatios: false,
+  colorMode: 'ratio', // 試験中の色分け。'ratio'（力の余裕）か 'force'（引っぱり・押し）
+  roadDone: false,    // 道路が端までつながっているか（「道路面として描く」の自動切りかえ用）
   history: [],
   recorded: false,
   inspect: null,
@@ -56,6 +58,7 @@ const state = {
 
 // ---------------- 保存・読み込み（この端末のブラウザ内だけ） ----------------
 function save() {
+  if (state.wiping) return; // 「はじめからにする」で消した直後に、また保存しない
   try {
     state.designs[modeKey()] = state.design;
     localStorage.setItem(STORE_KEY, JSON.stringify({
@@ -116,8 +119,23 @@ function designChanged() {
   }
   if (state.pending && !getNode(state.design, state.pending)) state.pending = null;
   refreshCheck();
+  if (syncRoadToggle()) toast(ROAD_DONE_MSG);
   save();
   updateAll();
+}
+const ROAD_DONE_MSG = '道路が端までつながりました。「道路面として描く」をオフにしたので、次は橋を支える部材を描こう。';
+/**
+ * 道路が端までつながったら「道路面として描く」をオフに、途切れたらオンにする。
+ * 変わり目でだけ動かすので、そのあと自分で切りかえたものは変えない。戻り値: つながってオフにしたとき true
+ */
+function syncRoadToggle() {
+  const done = roadComplete(state.design);
+  if (done === state.roadDone) return false;
+  const turnedOff = done && state.road;
+  state.roadDone = done;
+  state.road = !done;
+  $('roadToggle').checked = state.road;
+  return turnedOff;
 }
 function setDesign(d) {
   sim.reset();
@@ -125,7 +143,7 @@ function setDesign(d) {
   state.selection = null; state.pending = null; state.inspect = null;
   $('spanSelect').value = d.span;
   renderer.fit(d.span);
-  refreshCheck(); save(); updateAll();
+  refreshCheck(); syncRoadToggle(); save(); updateAll();
 }
 function undo() {
   if (sim.active || !state.undo.length) return;
@@ -207,7 +225,9 @@ function commitFreehand(pts) {
   d.nodes = d.nodes.filter(n => n.anchor || used.has(n.id) || snapshot.nodes.some(o => o.id === n.id));
   if (!made) { state.design = snapshot; toast('部材を作れませんでした（同じ線がすでにあるか、岩の中です）。'); return; }
   state.design = snapshot; beginChange(); state.design = d;
+  const wasRoad = state.road;
   designChanged();
+  if (wasRoad && !state.road) return; // 「道路がつながりました」のお知らせを残す
   const toAnchor = pts.filter(p => p.id && getNode(d, p.id)?.anchor).length;
   toast(`部材を ${made} 本つくりました` + (toAnchor ? '（支点につながりました）' : ''));
 }
@@ -473,6 +493,7 @@ function updateButtons() {
   const erasing = state.tool === 'erase' && !sim.active;
   $('eraseBar').hidden = !erasing;
   $('canvaswrap').classList.toggle('erasing', erasing);
+  $('canvaswrap').classList.toggle('testing', sim.hasResult);
   const b = $('startBtn');
   b.classList.toggle('pause', sim.phase === 'running');
   b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度走らせる' : '▶ テスト走行';
@@ -662,7 +683,7 @@ function updateHint() {
   const h = $('canvasHint');
   if (sim.hasResult) { h.textContent = ''; return; }
   const t = {
-    free: '💡 ヒント：①左の赤い丸から右の赤い丸まで、道路をまっすぐ描こう。②「道路面として描く」を外して、道路にふれるようにジグザグを描き、上を横の線でつなぐと、三角形がならんだ丈夫な橋になるぞ！　まちがえた線はタップすると消せます。',
+    free: '💡 ヒント：①左の赤い丸から右の赤い丸まで、道路をまっすぐ描こう。②道路にふれるようにジグザグを描き、上を横の線でつなぐと、三角形がならんだ丈夫な橋になるぞ！　まちがえた線はタップすると消せます。',
     line: state.pending ? '続けてクリックすると線がつながります。同じ点をもう一度クリック（または Esc）で終わり。' : 'ドラッグでまっすぐな部材を1本引きます。点や赤い丸の近くで離すと、自動でつながります。線をタップすると消したり材料を変えたりできます。',
     select: '節点をドラッグして形を変えられます。部材をクリックすると材料を変えたり、力の大きさを見たりできます。',
     erase: 'クリック（またはなぞる）と部材や節点を消せます。',
@@ -720,16 +741,18 @@ function frame(t) {
 function drawScene(dt) {
   const pos = positions();
   const resultMode = sim.hasResult;
-  let ratios = null;
+  let ratios = null, forces = null;
   if (resultMode) {
-    ratios = (sim.phase === 'running' || sim.phase === 'paused') && sim.current
+    const live = (sim.phase === 'running' || sim.phase === 'paused') && sim.current;
+    if (state.colorMode === 'force') forces = live ? new Map([...sim.current.members].map(([id, r]) => [id, r.N])) : sim.peakN;
+    ratios = live
       ? new Map([...sim.current.members].map(([id, r]) => [id, r.ratio]))
       : sim.envelope;
   }
   let car = null;
   if (resultMode && sim.carX !== null) car = { pose: sim.carPose(pos), vehicle: state.vehicle, weightT: state.weightT };
   renderer.draw({
-    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios, eraseMode: state.tool === 'erase' && !resultMode,
+    design: state.design, pos, mode: resultMode ? 'result' : 'edit', ratios, forces, eraseMode: state.tool === 'erase' && !resultMode,
     broken: resultMode ? sim.broken : null,
     selection: state.selection, hover: state.hover, pending: state.pending, preview: state.preview,
     car, cond: state.cond, dt, animateWeather: true,
@@ -874,6 +897,13 @@ function bind() {
     if (sim.hasResult) sim.displayScale = state.scale;
     requestDraw(); updateResult();
   });
+  document.querySelectorAll('[data-color]').forEach(b => b.addEventListener('click', () => {
+    state.colorMode = b.dataset.color;
+    document.querySelectorAll('[data-color]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
+    $('legendRatio').hidden = state.colorMode !== 'ratio'; $('legendForce').hidden = state.colorMode !== 'force';
+    if (!sim.hasResult) toast('テスト走行をすると、この色分けで表示されます。');
+    requestDraw();
+  }));
   $('ratioToggle').addEventListener('change', e => { state.showRatios = e.target.checked; requestDraw(); });
   $('inspectBtn').addEventListener('click', () => {
     state.inspect = estimateLimit(state.design, state.cond, state.vehicle, { buckling: state.buckling });
@@ -990,7 +1020,7 @@ function missionCard(m) {
   return `<button class="mcard${cur ? ' current' : ''}${isChallenge(m) ? ' challenge' : ''}" data-act="pick" data-arg="${m.id}">
     <span class="lv">Lv${m.level}</span><span class="ic" aria-hidden="true">${m.icon}</span>
     <span class="t"><b>${m.title}</b><small>${m.client}・谷 ${m.span} m・${v.name}</small>${rules ? `<small class="rule">🔒 ${rules}</small>` : ''}</span>
-    <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${beatsAnswer(m.id, p.best) ? '<span role="img" aria-label="回答例ごえ" title="回答例ごえ">👑</span> ' : ''}${p.best}点` : '未提出'}</span></button>`;
+    <span class="best">${p ? `<span class="st">${starText(p.stars)}</span>${hasCrown(m.id, p) ? '<span role="img" aria-label="回答例ごえ" title="回答例ごえ">👑</span> ' : ''}${p.best}点` : '未提出'}</span></button>`;
 }
 
 function showMissionList() {
@@ -1004,7 +1034,7 @@ function showMissionList() {
     ${open ? `<p class="muted">それぞれ、新しい「縛り」があります。</p><div class="mlist">${challenge.map(missionCard).join('')}</div>`
       : `<p class="locked">🔒 Lv${last.level}「${last.title}」で★1以上をとると、もっとむずかしい依頼に挑戦できます。</p>`}
     <button class="wide subtle freebtn" data-act="free">🛠 フリー設計（条件を自由に変えて試す）</button>
-    <div class="teacherrow">${state.teacher ? '<span class="on">🔑 先生モード中：すべての回答例を見られます</span><button class="subtle" data-act="teacher-off">終わる</button>'
+    <div class="teacherrow"><button class="subtle" data-act="wipe">🧹 はじめからにする</button>${state.teacher ? '<span class="on">🔑 先生モード中：すべての回答例を見られます</span><button class="subtle" data-act="teacher-off">終わる</button>'
       : '<button class="subtle" data-act="teacher">🔑 先生用</button>'}</div>`);
 }
 
@@ -1057,7 +1087,7 @@ function showAnswer() {
   const m = currentMission();
   if (!m || !answerUnlocked(state.progress, m.id, state.teacher)) return;
   const ans = getAnswer(m.id), d = answerDesign(m.id), r = evaluateSubmission(d, m, 'success');
-  const best = state.progress[m.id]?.best;
+  const record = state.progress[m.id];
   const used = MATERIAL_KEYS.map(k => [k, d.members.filter(x => x.mat === k).length]).filter(x => x[1]);
   openDialog(dlgHead(`💡 回答例（Lv${m.level}）`) + `
     <p class="anslead"><b class="anstotal">${r.total} 点</b> の設計です。${ans.lead}</p>
@@ -1067,7 +1097,7 @@ function showAnswer() {
     <h3 class="mhead">この設計の工夫</h3>
     <ul class="mini">${ans.points.map(p => `<li>${p}</li>`).join('')}</ul>
     ${scoreRows(m, r)}
-    <p class="ansgoal">${beatsAnswer(m.id, best) ? `👑 あなたの自己ベストは ${best} 点。回答例をこえています！` : `👑 <b>${r.total + 1} 点以上</b>で「回答例ごえ」！ 正解は1つではありません。自分の工夫でこえてみよう。<br>ヒント：${ans.hint}`}</p>
+    <p class="ansgoal">${hasCrown(m.id, record) ? `👑 あなたの自己ベストは ${record.best} 点。回答例ごえを達成しています！` : `👑 <b>${r.total + 1} 点以上</b>で「回答例ごえ」！ 正解は1つではありません。自分の工夫でこえてみよう。<br>ヒント：${ans.hint}`}</p>
     <div class="btnrow"><button class="primary" data-act="close">✏️ 自分の設計にもどる</button></div>`);
   dlg.scrollTop = 0;
   const view = { renderer: new Renderer($('ansCanvas')), sim: new Simulation(), design: d, mission: m, last: 0 };
@@ -1101,6 +1131,19 @@ function drawAnswer({ renderer: rd, sim: s, design, mission }, dt) {
     car: s.hasResult ? { pose: s.carPose(pos), vehicle: missionVehicle(mission), weightT: s.weightT } : null,
     scaleLabel: s.hasResult ? '変形の表示：×50' : '',
   });
+}
+
+/** 端末を次の人に渡すときに、この端末に残っているものを全部消す */
+function showWipe() {
+  openDialog(dlgHead('🧹 はじめからにする') + `<p>この端末に残っている、次のものを<b>全部消します</b>。消すと元にもどせません。</p>
+    <ul class="resetlist"><li>すべての依頼とフリー設計の橋</li><li>点数と★、👑の記録</li><li>試験の記録</li></ul>
+    <p class="muted">次の人に端末を渡すときに使います。残したい橋や点数があれば、先に画面を写しておきましょう。</p>
+    <div class="btnrow"><button class="primary" data-act="list">やめる</button><button class="danger" data-act="wipe-ok">全部消してはじめる</button></div>`);
+}
+function wipeAll() {
+  state.wiping = true;
+  try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(ADV_KEY); } catch { /* 保存できない環境では、読み込み直すだけ */ }
+  location.reload();
 }
 
 /** 先生用コードの入力 */
@@ -1146,11 +1189,17 @@ function showEvaluation() {
   const prev = state.progress[m.id];
   const better = r.accepted && (!prev || r.total > prev.best);
   const wasOpen = challengeUnlocked(state.progress);
-  if (better) { state.progress[m.id] = { best: r.total, stars: r.stars }; save(); }
+  const beats = r.accepted && beatsAnswer(m.id, r.total), plain = isPlainSample(state.design);
+  const crown = beats && !plain; // サンプルのままでは、自分の工夫とはいえないので👑をつけない
+  if (r.accepted) {
+    const top = better ? r : { total: prev.best, stars: prev.stars };
+    state.progress[m.id] = { best: top.total, stars: top.stars, crown: crown || hasCrown(m.id, prev) };
+    save();
+  }
   const justOpened = !wasOpen && challengeUnlocked(state.progress);
   let next = MISSIONS[MISSIONS.indexOf(m) + 1];
   if (next && isChallenge(next) && !state.teacher && !challengeUnlocked(state.progress)) next = null;
-  const target = getAnswer(m.id).score, crown = r.accepted && beatsAnswer(m.id, r.total);
+  const target = getAnswer(m.id).score;
   openDialog(dlgHead(`📨 ${m.client}の評価`) + `
     <div class="eval${r.accepted ? '' : ' ng'}">
       <div class="estars" role="img" aria-label="星 ${r.stars} つ（3つ中）">${starText(r.stars)}</div>
@@ -1162,7 +1211,8 @@ function showEvaluation() {
     <div class="voice"><span class="ic" aria-hidden="true">${m.icon}</span><div class="bubble">${r.comments.map(c => `<p>${c}</p>`).join('')}</div></div>
     ${r.accepted ? scoreRows(m, r) : ''}
     <p class="muted">※点数・安全率・耐用年数は授業用のかんたんな目安です。実際の橋の安全や寿命を保証するものではありません。</p>
-    ${r.accepted && !crown ? `<p class="ansgoal">💡 回答例（${target} 点）が見られます。${target + 1} 点以上で「👑 回答例ごえ」！</p>` : ''}
+    ${beats && plain ? `<p class="ansgoal">💡 回答例（${target} 点）より高い点です！ ただし構造サンプルのままなので、👑はつきません。形や材料を自分で工夫して、${target + 1} 点以上をめざそう。</p>` : ''}
+    ${r.accepted && !beats ? `<p class="ansgoal">💡 回答例（${target} 点）が見られます。${target + 1} 点以上で「👑 回答例ごえ」！</p>` : ''}
     <div class="btnrow"><button data-act="close">🔧 直して再提出</button>${answerButton(m)}
       ${next ? `<button class="primary" data-act="pick" data-arg="${next.id}">➡ 次の依頼へ（Lv${next.level}）</button>` : ''}
       <button data-act="list">📋 依頼一覧</button></div>`);
@@ -1180,6 +1230,8 @@ function bindMission() {
     else if (act === 'submit') showEvaluation();
     else if (act === 'answer') showAnswer();
     else if (act === 'answer-run') runAnswer();
+    else if (act === 'wipe') showWipe();
+    else if (act === 'wipe-ok') wipeAll();
     else if (act === 'teacher') showTeacher();
     else if (act === 'teacher-off') { state.teacher = false; showMissionList(); }
     else if (act === 'free') { if (switchTo('free')) closeDialog(); }
@@ -1196,6 +1248,7 @@ load();
 buildUI();
 $('spanSelect').value = state.design.span;
 bind();
+state.roadDone = roadComplete(state.design); state.road = !state.roadDone; $('roadToggle').checked = state.road;
 { let open = false; try { open = localStorage.getItem(ADV_KEY) === '1'; } catch { /* 読めなければ閉じたまま */ } setAdvanced(open); }
 syncCondUI();
 applyMode();
