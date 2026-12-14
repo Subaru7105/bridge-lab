@@ -316,6 +316,12 @@ canvas.anscanvas { display: block; width: 100%; height: auto; min-height: 0; asp
   .runbox { width: 100%; }
   .runbox select { flex: 1; min-width: 0; }
   .runbox .primary { padding: 10px 14px; }
+  /* 走行を始めるとボタンが4つになるので、文字と余白をつめて1段に収める（幅360px未満では折り返す） */
+  .runbox { gap: 6px; flex-wrap: wrap; }
+  .runbox select { min-width: 54px; }
+  .runbox select:disabled { min-width: 40px; } /* 走行中は選べないので小さくてよい */
+  .runbox button { white-space: nowrap; padding-left: 9px; padding-right: 9px; }
+  .runbox .long { display: none; }
   .stat { padding: 4px 9px; min-width: 70px; }
   .stat b { font-size: 14px; }
   /* ボタンを減らしたので、横スクロールせずに折り返して全部見せる */
@@ -359,7 +365,7 @@ canvas.anscanvas { display: block; width: 100%; height: auto; min-height: 0; asp
   .brand { display: none; }
   .stats { order: 0; flex: 1 1 0; width: auto; min-width: 0; }
   .stat { padding: 3px 8px; }
-  .runbox { width: auto; flex: none; }
+  .runbox { width: auto; flex: none; flex-wrap: nowrap; }
   .runbox select { min-width: 0; max-width: 150px; }
   .missionbtn { max-width: 170px; }
 }
