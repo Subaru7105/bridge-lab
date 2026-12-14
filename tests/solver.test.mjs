@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS } from '../js/data.js';
-import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition } from '../js/model.js';
+import { presetDesign, PRESETS, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition, roadComplete } from '../js/model.js';
 import { planFreehand, applyFreehand, attachPoint } from '../js/freehand.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf, explainUnstable } from '../js/sim.js';
 import {
   evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate,
   isChallenge, challengeUnlocked, applyMissionRules,
 } from '../js/mission.js';
-import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, checkTeacherCode } from '../js/answers.js';
+import { getAnswer, answerDesign, answerUnlocked, beatsAnswer, hasCrown, isPlainSample, checkTeacherCode } from '../js/answers.js';
 const getNodeSupport = (d, id) => getNode(d, id).support;
 import { buildLoads } from '../js/loads.js';
 
@@ -400,6 +400,35 @@ test('どの依頼にも、回答例をこえる設計がある（挑戦が成�
 const codeCheck = [await checkTeacherCode('　ＡＢＣ ', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'), await checkTeacherCode('abc'), await checkTeacherCode('')];
 test('先生用コード：空白・全角・大文字を気にせずくらべ、ちがうコードは通さない', () => {
   assert.deepEqual(codeCheck, [true, false, false]);
+});
+
+test('サンプルのまま（材料も1種類）は見分けられる。形か材料を変えれば「工夫あり」。回答例はどれもサンプルと違う', () => {
+  for (const p of ['warren', 'pratt', 'howe', 'arch']) assert.equal(isPlainSample(presetDesign(p, 12, 'wood')), true, p);
+  const mix = presetDesign('pratt', 20, 'glulam'); mix.members[5].mat = 'steel';
+  assert.equal(isPlainSample(mix), false);
+  const moved = presetDesign('pratt', 20, 'glulam'); moved.nodes.find(n => !n.anchor && n.y > 0).y += 0.5;
+  assert.equal(isPlainSample(moved), false);
+  assert.equal(isPlainSample(emptyDesign(12)), false);
+  for (const m of MISSIONS) assert.equal(isPlainSample(answerDesign(m.id)), false, m.id);
+});
+test('👑の記録：印があればそれに従い、印を記録する前のデータは点数で決める', () => {
+  const s = getAnswer('park').score;
+  assert.equal(hasCrown('park', undefined), false);
+  assert.equal(hasCrown('park', { best: s + 5, stars: 3 }), true);
+  assert.equal(hasCrown('park', { best: s + 5, stars: 3, crown: false }), false);
+});
+test('道路の完成：端から端までつながったときだけ。急なアーチを道路面で描いただけでは完成にしない', () => {
+  assert.equal(roadComplete(emptyDesign(12)), false);
+  assert.equal(roadComplete(presetDesign('warren', 12)), true);
+  const d = emptyDesign(12), a = addNode(d, 3, 3), b = addNode(d, 9, 3);
+  addMember(d, 'L1', a, 'wood', true); addMember(d, a, b, 'wood', true); addMember(d, b, 'R1', 'wood', true);
+  assert.equal(roadCoverage(d).length, 0); assert.equal(roadComplete(d), false);
+});
+test('引っぱり・押し：試験中に負荷率が最大だったときの力の向きが残る', () => {
+  const d = presetDesign('warren', 20, 'steel'), s = runSim(d, VEHICLES[5], 14);
+  const top = d.members.filter(m => getNode(d, m.a).y > 0 && getNode(d, m.b).y > 0);
+  assert.ok(top.length && top.every(m => s.peakN.get(m.id) < 0), '上の横の部材は押されるはず');
+  assert.equal(s.peakN.size, d.members.length);
 });
 
 console.log('■ 手描きの区切り方');

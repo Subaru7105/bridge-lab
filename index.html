@@ -70,11 +70,21 @@
     </div>
     <div class="monitor" id="monitor">
       <div class="monitor-title">応力（力の集中）モニター</div>
-      <div class="legend">
+      <div class="seg mini colormode" role="group" aria-label="試験中の部材の色分け">
+        <button data-color="ratio" class="active" aria-pressed="true">力の余裕</button>
+        <button data-color="force" aria-pressed="false">引っぱり・押し</button>
+      </div>
+      <div class="legend" id="legendRatio">
         <span class="lg"><i style="background:#16a34a"></i>余裕</span>
         <span class="lg"><i style="background:#eab308"></i>注意 50%</span>
         <span class="lg"><i style="background:#f97316"></i>高負荷 80%</span>
         <span class="lg"><i style="background:#dc2626"></i>超過・破断</span>
+      </div>
+      <div class="legend" id="legendForce" hidden>
+        <span class="lg"><i style="background:#2563eb"></i>引っぱり</span>
+        <span class="lg"><i style="background:#ea580c"></i>押し</span>
+        <span class="lg"><i style="background:#94a3b8"></i>ほとんど力なし</span>
+        <span class="lg">太いほど余裕が少ない</span>
       </div>
       <div class="monitor-result" id="resultShort"></div>
     </div>
@@ -141,8 +151,8 @@
       <ol class="howto">
         <li><b>✏️ 手描き</b>：なぞった線が部材になります。まっすぐな線は1本に、曲線は約2 mごとに区切られ、曲がり角には点ができます。赤い丸（支点）・点・ほかの部材に触れると、自動でつながります。</li>
         <li><b>📏 直線</b>（⚙ 詳細設定の中）：ドラッグでまっすぐな部材を1本引きます。クリックだけなら点を置き、続けてクリックすると線でつながります。</li>
-        <li>車が通る部分は <b>「🛣 道路面として描く」</b> をオンにして描きます。</li>
-        <li><b>▶ テスト走行</b> で車を走らせ、どこに力が集中するか観察します。</li>
+        <li>車が通る部分は <b>「🛣 道路面として描く」</b> をオンにして描きます。道路が端までつながると、自動でオフになります。</li>
+        <li><b>▶ テスト走行</b> で車を走らせ、どこに力が集中するか観察します。橋の図の左下で、色分けを「引っぱり・押し」に切りかえられます。</li>
         <li><b>⚙ 詳細設定</b> を開くと、雨・風・谷の幅・直線・選択・移動などが使えます。</li>
       </ol>
       <ul class="tips">
