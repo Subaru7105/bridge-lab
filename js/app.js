@@ -496,7 +496,7 @@ function updateButtons() {
   $('canvaswrap').classList.toggle('testing', sim.hasResult);
   const b = $('startBtn');
   b.classList.toggle('pause', sim.phase === 'running');
-  b.textContent = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度走らせる' : '▶ テスト走行';
+  b.innerHTML = sim.phase === 'running' ? '⏸ 一時停止' : sim.phase === 'paused' ? '▶ 再開' : sim.phase === 'done' ? '▶ もう一度<span class="long">走らせる</span>' : '▶ テスト走行';
   b.disabled = sim.phase === 'collapsing';
   $('resetBtn').style.display = sim.hasResult ? '' : 'none';
   $('vehicleSelect').disabled = sim.active;

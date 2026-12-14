@@ -594,6 +594,26 @@ console.log('■ スマートフォン（390×844・タッチ）');
     await page.tap('#startBtn'); await waitDone(page);
     assert((await text(page, '#result')).includes('渡りきった'), await text(page, '#result'));
   });
+  await test('走行中も走行後も横にはみ出さず、上のボタンが画面に収まる（幅320〜430px）', async () => {
+    const check = async when => {
+      for (const width of [320, 360, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        const r = await page.evaluate(() => ({
+          over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          right: Math.max(...[...document.querySelectorAll('.runbox > *')].map(e => e.getBoundingClientRect().right)),
+          car: document.querySelector('#vehicleSelect').offsetWidth, min: document.querySelector('#vehicleSelect').disabled ? 40 : 54,
+          h: document.querySelector('.runbox').offsetHeight,
+        }));
+        assert(r.over <= 0 && r.right <= width, `${when} 幅${width}px：はみ出し ${r.over}px、ボタンの右端 ${Math.round(r.right)}px`);
+        assert(r.car >= r.min, `${when} 幅${width}px：車の選択欄が ${r.car}px までつぶれている`);
+        assert(width < 360 || r.h < 60, `${when} 幅${width}px：ボタンが2段になり、橋の図の位置が動く`);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    };
+    await check('走行後');
+    await page.tap('#startBtn'); await check('走行中');
+    await waitDone(page);
+  });
   await test('色分けの切りかえは試験のあとに出て、設計中は隠れる（中腹の支点にかぶらない）', async () => {
     assert(await page.locator('[data-color=force]').isVisible(), '試験のあとに切りかえが出ない');
     await page.tap('#resetBtn');
