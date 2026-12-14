@@ -4,6 +4,7 @@ import { analyze } from '../js/solver.js';
 import { MATERIALS, VEHICLES, G, MISSIONS, SPANS, memberProps } from '../js/data.js';
 import { presetDesign, PRESETS, presetChoices, designStats, roadCoverage, emptyDesign, addNode, addMember, memberLength, getNode, isValidPosition, roadComplete } from '../js/model.js';
 import { planFreehand, applyFreehand, attachPoint } from '../js/freehand.js';
+import { makeCode, readCode, CODE_LENGTH } from '../js/handoff.js';
 import { staticCheck, estimateLimit, demandRatios, Simulation, structureOf, explainUnstable } from '../js/sim.js';
 import {
   evaluateSubmission, serviceLife, missionVehicle, safetyRate, costRate, lifeRate,
@@ -612,6 +613,38 @@ test('不安定な理由：支えのない点・先がぶらぶらの点・支�
   const f = emptyDesign(12); addMember(f, addNode(f, 3, 3), addNode(f, 6, 3), 'wood');
   assert.equal(explainUnstable(f).kind, 'apart');
   assert.equal(explainUnstable(presetDesign('frame', 20)).kind, 'shape');
+});
+
+console.log('■ 引き継ぎコード');
+const handSample = { park: { best: 95, stars: 3, crown: false }, farm: { best: 89, stars: 3, crown: false }, town: { best: 91, stars: 3, crown: true }, quarry: { best: 64, stars: 1, crown: false } };
+test('点数・★・👑が、コードにして戻しても変わらない（全部満点・0点・1つだけでも）', () => {
+  assert.deepEqual(readCode(makeCode(handSample)).progress, handSample);
+  const full = Object.fromEntries(MISSIONS.map(m => [m.id, { best: 100, stars: 3, crown: true }]));
+  assert.deepEqual(readCode(makeCode(full)).progress, full);
+  for (const m of MISSIONS) for (const [best, stars] of [[0, 1], [64, 1], [65, 2], [84, 2], [85, 3], [100, 3]]) {
+    const one = { [m.id]: { best, stars, crown: false } };
+    assert.deepEqual(readCode(makeCode(one)).progress, one);
+  }
+  assert.equal(makeCode({}), null);
+});
+test('前に書き写したコードは、これからも読める（変わったら handoff.js の VERSION を見直す）', () => {
+  assert.equal(makeCode(handSample), '5FTD-4JER-9YWJ-EMRR-T6K3');
+});
+test('小文字・全角・空白・区切りなし・O と 0、I と 1 のちがいは気にしない', () => {
+  const code = makeCode(handSample);
+  const wide = code.replace(/[0-9A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).replace(/-/g, 'ー');
+  for (const s of [code.toLowerCase(), code.replace(/-/g, ''), ` ${code.replace(/-/g, ' ')} `, wide, code.replace(/0/g, 'O').replace(/1/g, 'l')]) {
+    assert.ok(readCode(s).ok, s);
+  }
+});
+test('1文字の書き間違い、となりどうしの入れかえ、文字数のまちがいを見つける', () => {
+  const s = makeCode(handSample).replace(/-/g, ''), chars = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    for (const c of chars) if (c !== s[i]) assert.ok(!readCode(s.slice(0, i) + c + s.slice(i + 1)).ok, `${i}文字目 ${c}`);
+    if (i && s[i] !== s[i - 1]) assert.ok(!readCode(s.slice(0, i - 1) + s[i] + s[i - 1] + s.slice(i + 1)).ok, `${i}文字目の入れかえ`);
+  }
+  assert.ok(readCode(s.slice(1)).msg.includes('19文字'));
+  assert.ok(!readCode('').ok); assert.ok(!readCode('0'.repeat(20)).ok); assert.ok(!readCode('あいう').ok);
 });
 
 console.log(`\n${pass} 件成功` + (process.exitCode ? '（失敗あり）' : ''));

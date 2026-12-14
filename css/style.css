@@ -290,7 +290,9 @@ canvas.anscanvas { display: block; width: 100%; height: auto; min-height: 0; asp
 .teacherrow { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .teacherrow .on { color: #92400e; font-weight: 700; }
 .teacherrow button { font-size: 12px; padding: 5px 10px; }
-.teacherform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.handcode { font-family: Consolas, Menlo, monospace; font-weight: 700; letter-spacing: .04em; text-align: center; background: #f1f5f9; border: 1px solid #94a3b8; border-radius: 10px; padding: 10px 6px; user-select: all; }
+.dlg .handcode { font-size: clamp(15px, 4.6vw, 24px); }
+.teacherform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .teacherform input { flex: 1; min-width: 120px; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 8px; }
 
 .story { border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 12px; padding: 10px 14px; margin-top: 12px; }
