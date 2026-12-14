@@ -200,6 +200,11 @@ export class Renderer {
         ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
       }
+      // コンクリートは、鉄と見分けやすいように粒の模様をつける
+      if (s.mode === 'edit' && m.mat === 'concrete' && !m.road) {
+        ctx.strokeStyle = 'rgba(51,65,85,.75)'; ctx.lineWidth = 2; ctx.setLineDash([2, 7]); ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+      }
       if (s.mode === 'result' && ratio !== undefined && ratio >= 0.8) {
         this.badge((ax + bx) / 2, (ay + by) / 2, '!', color);
       }

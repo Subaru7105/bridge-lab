@@ -520,11 +520,11 @@ function updateButtons() {
   });
   $('undoBtn').disabled = !state.undo.length || sim.active;
   $('redoBtn').disabled = !state.redo.length || sim.active;
-  const m = MATERIALS[state.mat];
+  const m = MATERIALS[state.mat], per1m = memberProps(state.mat, 1);
   const st = n => '★'.repeat(n) + '☆'.repeat(5 - n);
   $('matinfo').innerHTML = `<span><span class="tag">${m.name}</span>${m.desc}</span>
     <span class="stars">強さ<b>${st(m.stars.strength)}</b>　軽さ<b>${st(m.stars.light)}</b>　安さ<b>${st(m.stars.cheap)}</b></span>
-    <span class="spec">引張強さ ${(m.fa * m.A).toFixed(0)} kN ・ ${(m.density * m.A).toFixed(1)} kg/m ・ ${m.costPerM} 万円/m</span>`;
+    <span class="spec">${per1m.capTension === per1m.capCrush ? `強さ ${per1m.capCrush.toFixed(0)} kN` : `強さ 引っぱり ${per1m.capTension.toFixed(0)} kN／押し ${per1m.capCrush.toFixed(0)} kN`} ・ ${(m.density * m.A).toFixed(1)} kg/m ・ ${m.costPerM} 万円/m</span>`;
 }
 
 function memberLabel(id) {
@@ -598,6 +598,11 @@ function updateResult() {
     crush: '押される力に材料が耐えられませんでした。部材を増やして力を分けるか、強い材料に替えてみよう。',
     tension: '引っぱる力で切れました。その部分を強い材料に替えるか、力が分かれるように部材を追加してみよう。',
   };
+  // 引っぱりに弱い材料が切れたときは、材料の性質も伝える
+  const adviceFor = ev => {
+    const mat = MATERIALS[sim.design.members.find(x => x.id === ev.memberId)?.mat];
+    return modeAdvice[ev.mode] + (ev.mode === 'tension' && mat?.ft ? `<b>${mat.name}は引っぱる力に弱い</b>ので、押される部材に使うのが向いています。` : '');
+  };
   switch (sim.outcome) {
     case 'unstable':
       return set('unstable', `<h3>⚠ 構造が不安定です${unstableShort(state.check.why)}</h3>部材が壊れたのではなく、<b>組み方そのものが形を保てない</b>ため、橋が崩れました。${unstableAdvice(state.check.why)}`);
@@ -606,11 +611,11 @@ function updateResult() {
         <ul><li>「道路面として描く」をオンにして、左右の崖の間を道路でつなぎましょう。</li></ul>`);
     case 'collapsed':
       return set('bad', `<h3>💥 橋が崩れた！</h3>部材が次々に壊れ、橋が形を保てなくなりました（壊れた部材 ${sim.broken.size} 本）。
-        <ul>${first ? `<li>最初に壊れたのは ${memberLabel(first.memberId)}。${modeAdvice[first.mode]}</li>` : ''}
+        <ul>${first ? `<li>最初に壊れたのは ${memberLabel(first.memberId)}。${adviceFor(first)}</li>` : ''}
         <li>車を軽くする、材料を替える、三角形を増やすなどして、もう一度試してみよう。</li></ul>`);
     case 'damaged':
       return set('warn', `<h3>⚠ 渡れたけれど、部材が ${sim.broken.size} 本壊れた</h3>ほかの部材が力を受け持って崩壊はしませんでした（最大負荷率 ${pct}%、最大変形 ${mm} mm）。
-        <ul>${first ? `<li>${modeAdvice[first.mode]}</li>` : ''}</ul>`);
+        <ul>${first ? `<li>${adviceFor(first)}</li>` : ''}</ul>`);
     case 'success': {
       const r = sim.maxRatio;
       const advice = r < 0.5
